@@ -1,1 +1,1 @@
-window.TORNADOCODE_AUTH_API = "https://tornadocode.onrender.com";
+window.TORNADOCODE_AUTH_API = "https://tornadomc.onrender.com";
