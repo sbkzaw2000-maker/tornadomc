@@ -18,7 +18,7 @@
       cache: 'no-store',
       ...(options || {}),
       headers: {
-        'Content-Type': 'application/json',
+        ...(!(options && options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
         ...((options && options.headers) || {})
       }
     });
@@ -32,6 +32,83 @@
     $('#staff-gate').hidden = false;
     $('#staff-app').hidden = true;
     $('#staff-gate-message').textContent = message;
+  }
+
+  const objectUrls = new Set();
+  function clearAttachmentUrls() {
+    for (const url of objectUrls) URL.revokeObjectURL(url);
+    objectUrls.clear();
+  }
+  function validateFiles(input) {
+    const files = Array.from(input.files || []);
+    const allowed = /\.(png|jpe?g|webp|pdf|txt|zip)$/i;
+    if (files.length > 5) throw new Error('Możesz dodać maksymalnie 5 plików do jednej wiadomości.');
+    for (const file of files) {
+      if (file.size > 5 * 1024 * 1024) throw new Error('Każdy plik może mieć maksymalnie 5 MB.');
+      if (!allowed.test(file.name)) throw new Error('Dozwolone formaty: PNG, JPG, WEBP, PDF, TXT i ZIP.');
+    }
+    return files;
+  }
+  async function renderAttachments(parent, attachments, ticketId, endpointPrefix) {
+    if (!Array.isArray(attachments) || !attachments.length) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'attachments';
+    parent.appendChild(wrap);
+    for (const item of attachments) {
+      if (item.deleted) {
+        const expired = document.createElement('span');
+        expired.className = 'attachment-expired';
+        expired.textContent = item.isImage ? 'Obraz usunięty automatycznie po 3 dniach od odpowiedzi obsługi.' : 'Załącznik niedostępny.';
+        wrap.appendChild(expired);
+        continue;
+      }
+      const endpoint = endpointPrefix + encodeURIComponent(ticketId) + '/attachments/' + encodeURIComponent(item.id);
+      if (item.isImage) {
+        const placeholder = document.createElement('span');
+        placeholder.className = 'attachment-file';
+        placeholder.textContent = 'Wczytywanie obrazu: ' + item.filename;
+        wrap.appendChild(placeholder);
+        try {
+          const response = await fetch(apiBase + endpoint, { credentials: 'include', cache: 'no-store' });
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({}));
+            throw new Error(err.error || 'Nie udało się pobrać obrazu.');
+          }
+          const objectUrl = URL.createObjectURL(await response.blob());
+          objectUrls.add(objectUrl);
+          const previewLink = document.createElement('a');
+          previewLink.href = objectUrl; previewLink.target = '_blank'; previewLink.rel = 'noopener noreferrer'; previewLink.title = item.filename;
+          const image = document.createElement('img');
+          image.className = 'attachment-image'; image.alt = item.filename; image.src = objectUrl;
+          previewLink.appendChild(image);
+          placeholder.replaceWith(previewLink);
+        } catch (error) {
+          placeholder.textContent = 'Nie udało się wczytać obrazu: ' + item.filename;
+          placeholder.title = error.message;
+        }
+      } else {
+        const link = document.createElement('a');
+        link.className = 'attachment-file';
+        link.href = '#';
+        link.textContent = '📎 ' + item.filename + ' · ' + Math.max(1, Math.round(item.size / 1024)) + ' KB';
+        link.addEventListener('click', async event => {
+          event.preventDefault();
+          try {
+            const response = await fetch(apiBase + endpoint, { credentials: 'include', cache: 'no-store' });
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({}));
+              throw new Error(err.error || 'Nie udało się pobrać pliku.');
+            }
+            const objectUrl = URL.createObjectURL(await response.blob());
+            objectUrls.add(objectUrl);
+            const download = document.createElement('a');
+            download.href = objectUrl; download.download = item.filename; download.style.display = 'none';
+            document.body.appendChild(download); download.click(); download.remove();
+          } catch (error) { window.alert(error.message); }
+        });
+        wrap.appendChild(link);
+      }
+    }
   }
 
   function formatDate(timestamp) {
@@ -109,6 +186,7 @@
       statusButton.dataset.nextStatus = ticket.status === 'closed' ? 'open' : 'closed';
 
       const messages = $('#ticket-messages');
+      clearAttachmentUrls();
       messages.replaceChildren();
       for (const message of data.messages || []) {
         const bubble = document.createElement('div');
@@ -124,6 +202,7 @@
         head.append(sender, date);
         bubble.append(head, body);
         messages.appendChild(bubble);
+        await renderAttachments(bubble, message.attachments, ticket.id, '/api/admin/tickets/');
       }
       await loadTickets();
       messages.scrollTop = messages.scrollHeight;
@@ -137,19 +216,25 @@
     if (!state.selectedTicketId) return;
     const field = $('#ticket-reply-message');
     const message = field.value.trim();
-    if (message.length < 2) {
-      setStatus('Odpowiedź musi mieć co najmniej 2 znaki.', 'error');
+    const filesInput = $('#ticket-reply-files');
+    if (message.length < 2 && !filesInput.files.length) {
+      setStatus('Wpisz odpowiedź lub dodaj załącznik.', 'error');
       return;
     }
     const button = $('#ticket-reply-submit');
     button.disabled = true;
     try {
+      const files = validateFiles(filesInput);
+      const payload = new FormData();
+      payload.append('message', message);
+      for (const file of files) payload.append('attachments', file);
       await api(`/api/admin/tickets/${encodeURIComponent(state.selectedTicketId)}/messages`, {
         method: 'POST',
         headers: { 'X-CSRF-Token': state.csrfToken },
-        body: JSON.stringify({ message })
+        body: payload
       });
       field.value = '';
+      filesInput.value = '';
       await openTicket(state.selectedTicketId);
       setStatus('Odpowiedź została wysłana.', 'success');
     } catch (error) {
