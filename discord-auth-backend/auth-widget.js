@@ -1001,7 +1001,7 @@
       <section class="tc-account-pro-card">
         <div class="tc-account-pro-head">
           <div>
-            <span class="tc-account-overline">TORNADOCODE / ACCOUNT</span>
+            <span class="tc-account-overline">ACCOUNT</span>
             <h2 class="tc-account-pro-title" id="tc-account-title">Twoje konto</h2>
           </div>
           <button class="tc-account-pro-close" id="tc-account-close" type="button" aria-label="Zamknij menu">×</button>
@@ -1012,7 +1012,7 @@
           <div class="tc-account-identity">
             <p class="tc-account-identity-label">Zalogowano jako</p>
             <p class="tc-account-email" id="tc-account-email"></p>
-            <p class="tc-account-id-note">Twoje konto Tornadocode</p>
+            <p class="tc-account-id-note">Twoje konto</p>
           </div>
         </section>
 
@@ -1068,7 +1068,7 @@
         </a>
 
         <footer class="tc-account-pro-footer">
-          <p class="tc-account-foot">Ustawienia i status są pobierane z serwera Tornadocode.</p>
+          <p class="tc-account-foot">Ustawienia są pobierane z serwera Tornadomc.</p>
           <div class="tc-account-actions">
             <button class="tc-account-action tc-account-action-primary" id="tc-account-discord-action" type="button"></button>
             <button class="tc-account-action" id="tc-account-close-action" type="button">Zamknij</button>
