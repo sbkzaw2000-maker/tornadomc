@@ -483,12 +483,6 @@
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      #tornadocode-auth-widget .tc-profile-plan {
-        color: #89a9ba;
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: .25px;
-      }
       #tornadocode-auth-widget .tc-profile-chevron {
         color: #72dafa;
         font-size: 17px;
@@ -628,30 +622,9 @@
         color: #9ab5c5;
         font-size: 11px;
       }
-      #tornadocode-account-modal .tc-account-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 7px 10px;
-        border: 1px solid rgba(113, 220, 178, .27);
-        border-radius: 999px;
-        background: rgba(31, 111, 81, .2);
-        color: #89e6bd;
-        font-size: 10px;
-        font-weight: 900;
-        white-space: nowrap;
-      }
-      #tornadocode-account-modal .tc-account-badge::before {
-        width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: "";
-      }
-      #tornadocode-account-modal .tc-account-badge.is-standard {
-        border-color: rgba(134, 168, 189, .24);
-        background: rgba(90, 119, 139, .14);
-        color: #abc0cd;
-      }
       #tornadocode-account-modal .tc-account-summary {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: 1fr;
         gap: 12px;
         margin-top: 14px;
       }
@@ -849,7 +822,6 @@
         #tornadocode-account-modal .tc-account-pro-card { max-height: calc(100dvh - 20px); padding: 18px; border-radius: 17px; }
         #tornadocode-account-modal .tc-account-hero { align-items: flex-start; flex-wrap: wrap; padding: 14px; }
         #tornadocode-account-modal .tc-account-avatar { width: 50px; height: 50px; flex-basis: 50px; border-radius: 14px; font-size: 20px; }
-        #tornadocode-account-modal .tc-account-badge { margin-left: 64px; }
         #tornadocode-account-modal .tc-account-summary { grid-template-columns: 1fr; gap: 8px; }
         #tornadocode-account-modal .tc-account-summary-card { padding: 12px; }
         #tornadocode-account-modal .tc-account-pro-footer { align-items: stretch; }
@@ -933,7 +905,6 @@
         <div class="tc-overlay-card">
           <h2>Dostęp do projektów</h2>
           <p id="tc-project-access-copy"></p>
-          <p>Potrzebujesz Premium.</p>
         </div>
       `;
       document.body.appendChild(overlay);
@@ -989,10 +960,7 @@
     const name = document.createElement('span');
     name.className = 'tc-profile-name';
     name.textContent = email;
-    const plan = document.createElement('span');
-    plan.className = 'tc-profile-plan';
-    plan.textContent = user.canCreateProjects ? 'PREMIUM • AKTYWNE' : 'KONTO TORNADOCODE';
-    meta.append(name, plan);
+    meta.append(name);
 
     const chevron = document.createElement('span');
     chevron.className = 'tc-profile-chevron';
@@ -1003,10 +971,7 @@
     profileButton.addEventListener('click', showAccountModal);
     main.appendChild(profileButton);
 
-    if (projectPage) {
-      if (user.canCreateProjects) unlockProjectPage();
-      else lockProjectPage('To konto nie ma aktywnego Premium.');
-    }
+    if (projectPage) unlockProjectPage();
   }
 
   function addButton(label, action) {
@@ -1049,7 +1014,6 @@
             <p class="tc-account-email" id="tc-account-email"></p>
             <p class="tc-account-id-note">Twoje konto Tornadocode</p>
           </div>
-          <span class="tc-account-badge" id="tc-account-plan-badge"></span>
         </section>
 
         <section class="tc-account-summary" aria-label="Status konta">
@@ -1058,13 +1022,6 @@
             <div class="tc-account-summary-copy">
               <span class="tc-account-summary-label">Discord</span>
               <strong class="tc-account-summary-value" id="tc-account-discord-summary"></strong>
-            </div>
-          </article>
-          <article class="tc-account-summary-card">
-            <div class="tc-account-summary-icon" aria-hidden="true">✦</div>
-            <div class="tc-account-summary-copy">
-              <span class="tc-account-summary-label">Dostęp Premium</span>
-              <strong class="tc-account-summary-value" id="tc-account-premium-summary"></strong>
             </div>
           </article>
         </section>
@@ -1083,10 +1040,6 @@
             <div class="tc-account-detail-row">
               <span class="tc-account-detail-label">Konto Discord</span>
               <strong class="tc-account-detail-value" id="tc-account-detail-discord"></strong>
-            </div>
-            <div class="tc-account-detail-row">
-              <span class="tc-account-detail-label">Plan konta</span>
-              <strong class="tc-account-detail-value" id="tc-account-detail-plan"></strong>
             </div>
             <div class="tc-account-detail-row">
               <span class="tc-account-detail-label">Data rejestracji</span>
@@ -1127,7 +1080,6 @@
 
     const email = String(user.email || 'Brak informacji');
     const discordName = String(user.discordUsername || user.discordGlobalName || '').trim();
-    const premium = Boolean(user.canCreateProjects);
     const discordLinked = Boolean(user.discordLinked);
     const discordText = discordLinked ? 'Połączono' : 'Niepołączono';
     const createdAt = Number(user.createdAt);
@@ -1143,16 +1095,10 @@
     modal.querySelector('#tc-account-detail-username').textContent = discordName || (discordLinked ? 'Nazwa niedostępna' : 'Niepołączono');
     modal.querySelector('#tc-account-detail-email').textContent = email;
     modal.querySelector('#tc-account-discord-summary').textContent = discordText;
-    modal.querySelector('#tc-account-premium-summary').textContent = premium ? 'Aktywne' : 'Nieaktywne';
     modal.querySelector('#tc-account-detail-discord').textContent = discordLinked
       ? 'Połączono'
       : 'Niepołączono';
-    modal.querySelector('#tc-account-detail-plan').textContent = premium ? 'Premium' : 'Standard';
     modal.querySelector('#tc-account-detail-created').textContent = createdAtText;
-
-    const planBadge = modal.querySelector('#tc-account-plan-badge');
-    planBadge.textContent = premium ? 'Premium aktywne' : 'Konto standardowe';
-    if (!premium) planBadge.classList.add('is-standard');
 
     const discordAction = modal.querySelector('#tc-account-discord-action');
     if (discordLinked) {
