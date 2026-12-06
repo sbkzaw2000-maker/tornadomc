@@ -80,7 +80,6 @@
     const data = await api('/api/admin/stats');
 
     stat('stat-users', data.users);
-    stat('stat-premium', data.premium);
     stat('stat-discord', data.linkedDiscord);
     stat('stat-unanswered-tickets', data.unansweredTickets);
   }
@@ -114,54 +113,6 @@
       : 'Brak informacji';
   }
 
-  async function changePremium(discordId, action) {
-    if (!discordId) {
-      setStatus(
-        'To konto nie ma połączonego Discorda.',
-        'error'
-      );
-      return;
-    }
-
-    const label = action === 'grant'
-      ? 'nadać Premium'
-      : 'odebrać Premium';
-
-    if (!window.confirm(
-      `Czy na pewno chcesz ${label} temu użytkownikowi?`
-    )) {
-      return;
-    }
-
-    try {
-      await api('/api/admin/premium', {
-        method: 'POST',
-        headers: {
-          'X-CSRF-Token': state.csrfToken
-        },
-        body: JSON.stringify({
-          discordId,
-          action
-        })
-      });
-
-      setStatus(
-        action === 'grant'
-          ? 'Premium zostało aktywowane.'
-          : 'Premium zostało dezaktywowane.',
-        'success'
-      );
-
-      await Promise.all([
-        loadUsers(),
-        loadStats(),
-        loadAudit()
-      ]);
-    } catch (error) {
-      setStatus(error.message, 'error');
-    }
-  }
-
   async function loadUsers() {
     const query = encodeURIComponent(
       search.value.trim()
@@ -181,7 +132,7 @@
       const row = document.createElement('tr');
       const cell = document.createElement('td');
 
-      cell.colSpan = 5;
+      cell.colSpan = 4;
       cell.className = 'empty-cell';
       cell.textContent = 'Nie znaleziono użytkowników.';
 
@@ -196,7 +147,6 @@
       row.append(
         makeCell(user.email),
         makeCell(user.username || 'Nazwa niedostępna'),
-        makeCell(user.premium ? 'Aktywne' : 'Nieaktywne'),
         makeCell(formatDate(user.createdAt))
       );
 
@@ -204,21 +154,6 @@
       const actionGroup = document.createElement('div');
       actionGroup.className = 'user-row-actions';
 
-      const action = user.premium
-        ? 'revoke'
-        : 'grant';
-
-      actionGroup.appendChild(
-        makeButton(
-          user.premium
-            ? 'Odbierz Premium'
-            : 'Nadaj Premium',
-          user.premium
-            ? 'tc-button tc-danger'
-            : 'tc-button tc-primary',
-          () => changePremium(user.discordId, action)
-        )
-      );
       actionGroup.appendChild(
         makeButton(
           'Przejdź do ticketa',
@@ -574,7 +509,7 @@
       const title = $('#admin-page-title');
       const description = $('#admin-page-description');
       if (title) title.textContent = 'Panel administratora';
-      if (description) description.textContent = 'Zarządzaj kontami, dostępem Premium i zgłoszeniami użytkowników.';
+      if (description) description.textContent = 'Zarządzaj kontami i zgłoszeniami użytkowników.';
 
       setStatus('Zalogowano jako administrator.', 'success');
       await Promise.all([loadStats(), loadUsers(), loadAudit(), loadMaintenance(), loadTickets()]);
