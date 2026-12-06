@@ -13,7 +13,7 @@
       ...(options || {}),
       headers: {
         Accept: 'application/json',
-        'Content-Type': 'application/json',
+        ...(!(options && options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
         ...((options && options.headers) || {})
       }
     });
@@ -27,6 +27,83 @@
     const target = $(selector);
     target.textContent = message || '';
     target.dataset.type = type || 'info';
+  }
+
+  const objectUrls = new Set();
+  function clearAttachmentUrls() {
+    for (const url of objectUrls) URL.revokeObjectURL(url);
+    objectUrls.clear();
+  }
+  function validateFiles(input) {
+    const files = Array.from(input.files || []);
+    const allowed = /\.(png|jpe?g|webp|pdf|txt|zip)$/i;
+    if (files.length > 5) throw new Error('Możesz dodać maksymalnie 5 plików do jednej wiadomości.');
+    for (const file of files) {
+      if (file.size > 5 * 1024 * 1024) throw new Error('Każdy plik może mieć maksymalnie 5 MB.');
+      if (!allowed.test(file.name)) throw new Error('Dozwolone formaty: PNG, JPG, WEBP, PDF, TXT i ZIP.');
+    }
+    return files;
+  }
+  async function renderAttachments(parent, attachments, ticketId, endpointPrefix) {
+    if (!Array.isArray(attachments) || !attachments.length) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'attachments';
+    parent.appendChild(wrap);
+    for (const item of attachments) {
+      if (item.deleted) {
+        const expired = document.createElement('span');
+        expired.className = 'attachment-expired';
+        expired.textContent = item.isImage ? 'Obraz usunięty automatycznie po 3 dniach od odpowiedzi obsługi.' : 'Załącznik niedostępny.';
+        wrap.appendChild(expired);
+        continue;
+      }
+      const endpoint = endpointPrefix + encodeURIComponent(ticketId) + '/attachments/' + encodeURIComponent(item.id);
+      if (item.isImage) {
+        const placeholder = document.createElement('span');
+        placeholder.className = 'attachment-file';
+        placeholder.textContent = 'Wczytywanie obrazu: ' + item.filename;
+        wrap.appendChild(placeholder);
+        try {
+          const response = await fetch(apiBase + endpoint, { credentials: 'include', cache: 'no-store' });
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({}));
+            throw new Error(err.error || 'Nie udało się pobrać obrazu.');
+          }
+          const objectUrl = URL.createObjectURL(await response.blob());
+          objectUrls.add(objectUrl);
+          const previewLink = document.createElement('a');
+          previewLink.href = objectUrl; previewLink.target = '_blank'; previewLink.rel = 'noopener noreferrer'; previewLink.title = item.filename;
+          const image = document.createElement('img');
+          image.className = 'attachment-image'; image.alt = item.filename; image.src = objectUrl;
+          previewLink.appendChild(image);
+          placeholder.replaceWith(previewLink);
+        } catch (error) {
+          placeholder.textContent = 'Nie udało się wczytać obrazu: ' + item.filename;
+          placeholder.title = error.message;
+        }
+      } else {
+        const link = document.createElement('a');
+        link.className = 'attachment-file';
+        link.href = '#';
+        link.textContent = '📎 ' + item.filename + ' · ' + Math.max(1, Math.round(item.size / 1024)) + ' KB';
+        link.addEventListener('click', async event => {
+          event.preventDefault();
+          try {
+            const response = await fetch(apiBase + endpoint, { credentials: 'include', cache: 'no-store' });
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({}));
+              throw new Error(err.error || 'Nie udało się pobrać pliku.');
+            }
+            const objectUrl = URL.createObjectURL(await response.blob());
+            objectUrls.add(objectUrl);
+            const download = document.createElement('a');
+            download.href = objectUrl; download.download = item.filename; download.style.display = 'none';
+            document.body.appendChild(download); download.click(); download.remove();
+          } catch (error) { window.alert(error.message); }
+        });
+        wrap.appendChild(link);
+      }
+    }
   }
 
   function formatDate(timestamp) {
@@ -98,6 +175,7 @@
       $('#my-ticket-close').hidden = ticket.status === 'closed';
 
       const messages = $('#my-ticket-messages');
+      clearAttachmentUrls();
       messages.replaceChildren();
       for (const item of data.messages || []) {
         const bubble = document.createElement('div');
@@ -113,6 +191,7 @@
         meta.append(sender, date);
         bubble.append(meta, body);
         messages.appendChild(bubble);
+        await renderAttachments(bubble, item.attachments, ticket.id, '/api/tickets/');
       }
       messages.scrollTop = messages.scrollHeight;
     } catch (error) {
@@ -124,13 +203,19 @@
     event.preventDefault();
     const subject = $('#ticket-subject').value.trim();
     const message = $('#ticket-first-message').value.trim();
+    const filesInput = $('#ticket-create-files');
     const button = $('#ticket-create-submit');
     button.disabled = true;
     try {
+      const files = validateFiles(filesInput);
+      const payload = new FormData();
+      payload.append('subject', subject);
+      payload.append('message', message);
+      for (const file of files) payload.append('attachments', file);
       const result = await api('/api/tickets', {
         method: 'POST',
         headers: { 'X-CSRF-Token': state.csrfToken },
-        body: JSON.stringify({ subject, message })
+        body: payload
       });
       $('#ticket-create-form').reset();
       showStatus('#ticket-create-status', 'Ticket został utworzony. Obsługa otrzymała Twoje zgłoszenie.', 'success');
@@ -148,16 +233,22 @@
     if (!state.selectedTicketId) return;
     const field = $('#my-ticket-reply');
     const message = field.value.trim();
+    const filesInput = $('#my-ticket-reply-files');
     const button = $('#my-ticket-reply-submit');
-    if (message.length < 2) return;
+    if (message.length < 2 && !filesInput.files.length) return;
     button.disabled = true;
     try {
+      const files = validateFiles(filesInput);
+      const payload = new FormData();
+      payload.append('message', message);
+      for (const file of files) payload.append('attachments', file);
       await api(`/api/tickets/${encodeURIComponent(state.selectedTicketId)}/messages`, {
         method: 'POST',
         headers: { 'X-CSRF-Token': state.csrfToken },
-        body: JSON.stringify({ message })
+        body: payload
       });
       field.value = '';
+      filesInput.value = '';
       await loadTickets();
       await openTicket(state.selectedTicketId);
     } catch (error) {
