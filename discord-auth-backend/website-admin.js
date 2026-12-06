@@ -2,11 +2,83 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const multer = require('multer');
 const {
   REST,
   Routes,
   Events
 } = require('discord.js');
+
+const MAX_TICKET_FILES = 5;
+const MAX_TICKET_FILE_SIZE = 5 * 1024 * 1024;
+const ALLOWED_TICKET_TYPES = new Set([
+  'image/png', 'image/jpeg', 'image/webp',
+  'application/pdf', 'text/plain', 'application/zip', 'application/x-zip-compressed'
+]);
+const ticketUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_TICKET_FILE_SIZE, files: MAX_TICKET_FILES, fields: 5, parts: 12 },
+  fileFilter(req, file, callback) {
+    if (!ALLOWED_TICKET_TYPES.has(file.mimetype)) {
+      return callback(new Error('Dozwolone pliki: PNG, JPG, WEBP, PDF, TXT i ZIP.'));
+    }
+    callback(null, true);
+  }
+});
+
+function validTicketFile(file) {
+  const b = file.buffer;
+  const type = file.mimetype;
+  const extension = String(file.originalname || '').toLowerCase().split('.').pop();
+  const allowedExtensions = {
+    'image/png': ['png'],
+    'image/jpeg': ['jpg', 'jpeg'],
+    'image/webp': ['webp'],
+    'application/pdf': ['pdf'],
+    'text/plain': ['txt'],
+    'application/zip': ['zip'],
+    'application/x-zip-compressed': ['zip']
+  };
+  if (!allowedExtensions[type] || !allowedExtensions[type].includes(extension)) return false;
+  if (!b || !b.length) return false;
+  if (type === 'image/png') return b.length > 8 && b.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+  if (type === 'image/jpeg') return b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  if (type === 'image/webp') return b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP';
+  if (type === 'application/pdf') return b.subarray(0, 5).toString('ascii') === '%PDF-';
+  if (type === 'application/zip' || type === 'application/x-zip-compressed') return b.length > 4 && b[0] === 0x50 && b[1] === 0x4b && [0x03,0x05,0x07].includes(b[2]);
+  if (type === 'text/plain') {
+    if (b.includes(0)) return false;
+    try { new TextDecoder('utf-8', { fatal: true }).decode(b); return true; } catch { return false; }
+  }
+  return false;
+}
+
+function receiveTicketFiles(req, res, next) {
+  ticketUpload.array('attachments', MAX_TICKET_FILES)(req, res, error => {
+    if (error) {
+      const message = error.code === 'LIMIT_FILE_SIZE'
+        ? 'Każdy plik może mieć maksymalnie 5 MB.'
+        : error.code === 'LIMIT_FILE_COUNT'
+          ? 'Możesz dodać maksymalnie 5 plików do jednej wiadomości.'
+          : error.message || 'Nie udało się odczytać załączników.';
+      return res.status(400).json({ error: message });
+    }
+    const files = req.files || [];
+    if (files.some(file => !validTicketFile(file))) {
+      return res.status(400).json({ error: 'Zawartość jednego z plików nie pasuje do jego typu. Wybierz poprawny plik PNG, JPG, WEBP, PDF, TXT lub ZIP.' });
+    }
+    next();
+  });
+}
+
+function cleanTicketFilename(value) {
+  const name = String(value || 'zalacznik').split(/[\\/]/).pop()
+    .replace(/[\x00-\x1f\x7f]/g, '')
+    .replace(/[^\p{L}\p{N}._ -]/gu, '_')
+    .trim().slice(0, 120);
+  return name || 'zalacznik';
+}
+
 
 function safeEqual(left, right) {
   const a = Buffer.from(String(left || ''));
@@ -72,7 +144,42 @@ async function initializeWebsiteAdmin(pool) {
       ON tickets(needs_admin_reply, status, updated_at DESC);
     CREATE INDEX IF NOT EXISTS ticket_messages_ticket_id
       ON ticket_messages(ticket_id, id ASC);
+
+    CREATE TABLE IF NOT EXISTS ticket_attachments (
+      id BIGSERIAL PRIMARY KEY,
+      ticket_id BIGINT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      message_id BIGINT NOT NULL REFERENCES ticket_messages(id) ON DELETE CASCADE,
+      filename TEXT NOT NULL,
+      content_type TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      is_image BOOLEAN NOT NULL DEFAULT FALSE,
+      data BYTEA,
+      delete_after BIGINT,
+      deleted_at BIGINT,
+      created_at BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS ticket_attachments_message_id
+      ON ticket_attachments(message_id, id ASC);
+    CREATE INDEX IF NOT EXISTS ticket_attachments_expiry
+      ON ticket_attachments(delete_after)
+      WHERE is_image = TRUE AND data IS NOT NULL;
   `);
+
+  const purgeExpiredImages = async () => {
+    const now = Date.now();
+    await pool.query(
+      `UPDATE ticket_attachments
+       SET data = NULL, deleted_at = $1
+       WHERE is_image = TRUE AND data IS NOT NULL
+         AND delete_after IS NOT NULL AND delete_after <= $1`,
+      [now]
+    );
+  };
+  await purgeExpiredImages();
+  const attachmentCleanupTimer = setInterval(() => {
+    purgeExpiredImages().catch(error => console.error('Ticket image cleanup failed:', error));
+  }, 60 * 1000);
+  if (typeof attachmentCleanupTimer.unref === 'function') attachmentCleanupTimer.unref();
 }
 
 function attachWebsiteAdminRoutes(app, options) {
@@ -97,6 +204,44 @@ function attachWebsiteAdminRoutes(app, options) {
 
   if (!/^\d{17,20}$/.test(String(guildId || ''))) {
     throw new Error('Niepoprawne DISCORD_GUILD_ID.');
+  }
+
+  async function saveTicketAttachments(client, ticketId, messageId, files) {
+    for (const file of files || []) {
+      const contentType = file.mimetype === 'application/x-zip-compressed' ? 'application/zip' : file.mimetype;
+      const isImage = contentType.startsWith('image/');
+      await client.query(
+        `INSERT INTO ticket_attachments
+         (ticket_id, message_id, filename, content_type, size, is_image, data, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [ticketId, messageId, cleanTicketFilename(file.originalname), contentType, file.size, isImage, file.buffer, Date.now()]
+      );
+    }
+  }
+
+  function attachmentMetadata(row) {
+    return {
+      id: String(row.id),
+      filename: row.filename,
+      contentType: row.content_type,
+      size: Number(row.size),
+      isImage: Boolean(row.is_image),
+      deleted: Boolean(row.deleted),
+      deleteAfter: row.delete_after === null ? null : Number(row.delete_after)
+    };
+  }
+
+  function sendTicketAttachment(res, row) {
+    if (!row) return res.status(404).json({ error: 'Nie znaleziono załącznika.' });
+    if (row.data === null) return res.status(410).json({ error: 'Ten obraz został automatycznie usunięty po 3 dniach od odpowiedzi obsługi.' });
+    const filename = cleanTicketFilename(row.filename);
+    const asciiName = filename.replace(/[^a-zA-Z0-9._ -]/g, '_').replace(/["\\]/g, '_');
+    res.setHeader('Content-Type', row.content_type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('Content-Disposition', (row.is_image ? 'inline' : 'attachment')
+      + '; filename="' + asciiName + '"; filename*=UTF-8' + "''" + encodeURIComponent(filename));
+    return res.send(row.data);
   }
 
   async function requireWebsiteAdmin(req, res, next) {
@@ -322,12 +467,19 @@ function attachWebsiteAdminRoutes(app, options) {
           discord_global_name: row.discord_global_name
         })) || 'Nazwa użytkownika';
 
+    const attachmentRows = await pool.query(
+      `SELECT id, filename, content_type, size, is_image,
+              (data IS NULL) AS deleted, delete_after
+       FROM ticket_attachments WHERE message_id = $1 ORDER BY id ASC`,
+      [row.id]
+    );
     return {
       id: String(row.id),
       senderType: row.sender_type,
       senderName,
       message: row.message,
-      createdAt: Number(row.created_at)
+      createdAt: Number(row.created_at),
+      attachments: attachmentRows.rows.map(attachmentMetadata)
     };
   }
 
@@ -460,15 +612,16 @@ function attachWebsiteAdminRoutes(app, options) {
     }
   });
 
-  app.post('/api/tickets', requireTicketUser, requireTicketCsrf, async (req, res, next) => {
+  app.post('/api/tickets', requireTicketUser, requireTicketCsrf, receiveTicketFiles, async (req, res, next) => {
     const subject = typeof req.body.subject === 'string' ? req.body.subject.trim() : '';
     const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+    const files = req.files || [];
 
     if (subject.length < 4 || subject.length > 120) {
       return res.status(400).json({ error: 'Temat musi mieć od 4 do 120 znaków.' });
     }
-    if (message.length < 5 || message.length > 5000) {
-      return res.status(400).json({ error: 'Wiadomość musi mieć od 5 do 5000 znaków.' });
+    if ((message.length < 5 && !files.length) || message.length > 5000) {
+      return res.status(400).json({ error: 'Wpisz wiadomość (minimum 5 znaków) lub dodaj załącznik.' });
     }
 
     let client;
@@ -500,12 +653,13 @@ function attachWebsiteAdminRoutes(app, options) {
         [req.ticketUser.id, subject, now]
       );
       const ticketId = created.rows[0].id;
-      await client.query(
+      const messageResult = await client.query(
         `INSERT INTO ticket_messages
          (ticket_id, sender_type, sender_user_id, sender_email, message, created_at)
-         VALUES ($1, 'user', $2, $3, $4, $5)`,
-        [ticketId, req.ticketUser.id, req.ticketUser.email, message, now]
+         VALUES ($1, 'user', $2, $3, $4, $5) RETURNING id`,
+        [ticketId, req.ticketUser.id, req.ticketUser.email, message || 'Dodano załączniki.', now]
       );
+      await saveTicketAttachments(client, ticketId, messageResult.rows[0].id, files);
       await client.query('COMMIT');
       res.status(201).json({ ok: true, ticketId: String(ticketId) });
     } catch (error) {
@@ -514,6 +668,23 @@ function attachWebsiteAdminRoutes(app, options) {
     } finally {
       if (client) client.release();
     }
+  });
+
+  app.get('/api/tickets/:ticketId/attachments/:attachmentId', requireTicketUser, async (req, res, next) => {
+    const ticketId = parseTicketId(req, res);
+    if (!ticketId) return;
+    const attachmentId = String(req.params.attachmentId || '');
+    if (!/^\d{1,18}$/.test(attachmentId)) return res.status(400).json({ error: 'Nieprawidłowy załącznik.' });
+    try {
+      const result = await pool.query(
+        `SELECT a.id, a.filename, a.content_type, a.is_image, a.data
+         FROM ticket_attachments a
+         JOIN tickets t ON t.id = a.ticket_id
+         WHERE a.id = $1 AND a.ticket_id = $2 AND t.user_id = $3`,
+        [attachmentId, ticketId, req.ticketUser.id]
+      );
+      return sendTicketAttachment(res, result.rows[0]);
+    } catch (error) { next(error); }
   });
 
   app.get('/api/tickets/:ticketId', requireTicketUser, async (req, res, next) => {
@@ -555,12 +726,13 @@ function attachWebsiteAdminRoutes(app, options) {
     }
   });
 
-  app.post('/api/tickets/:ticketId/messages', requireTicketUser, requireTicketCsrf, async (req, res, next) => {
+  app.post('/api/tickets/:ticketId/messages', requireTicketUser, requireTicketCsrf, receiveTicketFiles, async (req, res, next) => {
     const ticketId = parseTicketId(req, res);
     if (!ticketId) return;
     const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
-    if (message.length < 2 || message.length > 5000) {
-      return res.status(400).json({ error: 'Wiadomość musi mieć od 2 do 5000 znaków.' });
+    const files = req.files || [];
+    if ((message.length < 2 && !files.length) || message.length > 5000) {
+      return res.status(400).json({ error: 'Wpisz odpowiedź (minimum 2 znaki) lub dodaj załącznik.' });
     }
 
     let client;
@@ -576,12 +748,13 @@ function attachWebsiteAdminRoutes(app, options) {
         return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
       }
       const now = Date.now();
-      await client.query(
+      const messageResult = await client.query(
         `INSERT INTO ticket_messages
          (ticket_id, sender_type, sender_user_id, sender_email, message, created_at)
-         VALUES ($1, 'user', $2, $3, $4, $5)`,
-        [ticketId, req.ticketUser.id, req.ticketUser.email, message, now]
+         VALUES ($1, 'user', $2, $3, $4, $5) RETURNING id`,
+        [ticketId, req.ticketUser.id, req.ticketUser.email, message || 'Dodano załączniki.', now]
       );
+      await saveTicketAttachments(client, ticketId, messageResult.rows[0].id, files);
       // Odpowiedź użytkownika ponownie otwiera zgłoszenie i wymaga reakcji obsługi.
       await client.query(
         `UPDATE tickets SET status = 'open', needs_admin_reply = TRUE, updated_at = $1
@@ -874,6 +1047,22 @@ function attachWebsiteAdminRoutes(app, options) {
     }
   });
 
+  app.get('/api/admin/tickets/:ticketId/attachments/:attachmentId', requireTicketStaff, async (req, res, next) => {
+    const ticketId = parseTicketId(req, res);
+    if (!ticketId) return;
+    const attachmentId = String(req.params.attachmentId || '');
+    if (!/^\d{1,18}$/.test(attachmentId)) return res.status(400).json({ error: 'Nieprawidłowy załącznik.' });
+    try {
+      const result = await pool.query(
+        `SELECT a.id, a.filename, a.content_type, a.is_image, a.data
+         FROM ticket_attachments a
+         WHERE a.id = $1 AND a.ticket_id = $2`,
+        [attachmentId, ticketId]
+      );
+      return sendTicketAttachment(res, result.rows[0]);
+    } catch (error) { next(error); }
+  });
+
   app.get('/api/admin/tickets/:ticketId', requireTicketStaff, async (req, res, next) => {
     const ticketId = parseTicketId(req, res);
     if (!ticketId) return;
@@ -924,12 +1113,13 @@ function attachWebsiteAdminRoutes(app, options) {
     }
   });
 
-  app.post('/api/admin/tickets/:ticketId/messages', requireTicketStaff, requireAdminCsrf, async (req, res, next) => {
+  app.post('/api/admin/tickets/:ticketId/messages', requireTicketStaff, requireAdminCsrf, receiveTicketFiles, async (req, res, next) => {
     const ticketId = parseTicketId(req, res);
     if (!ticketId) return;
     const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
-    if (message.length < 2 || message.length > 5000) {
-      return res.status(400).json({ error: 'Odpowiedź musi mieć od 2 do 5000 znaków.' });
+    const files = req.files || [];
+    if ((message.length < 2 && !files.length) || message.length > 5000) {
+      return res.status(400).json({ error: 'Wpisz odpowiedź (minimum 2 znaki) lub dodaj załącznik.' });
     }
 
     let client;
@@ -942,11 +1132,19 @@ function attachWebsiteAdminRoutes(app, options) {
         return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
       }
       const now = Date.now();
-      await client.query(
+      const messageResult = await client.query(
         `INSERT INTO ticket_messages
          (ticket_id, sender_type, sender_user_id, sender_email, message, created_at)
-         VALUES ($1, 'admin', $2, $3, $4, $5)`,
-        [ticketId, req.adminAccount.id, req.adminAccount.email, message, now]
+         VALUES ($1, 'admin', $2, $3, $4, $5) RETURNING id`,
+        [ticketId, req.adminAccount.id, req.adminAccount.email, message || 'Dodano załączniki.', now]
+      );
+      await saveTicketAttachments(client, ticketId, messageResult.rows[0].id, files);
+      await client.query(
+        `UPDATE ticket_attachments
+         SET delete_after = $2
+         WHERE ticket_id = $1 AND is_image = TRUE
+           AND data IS NOT NULL AND delete_after IS NULL`,
+        [ticketId, now + 72 * 60 * 60 * 1000]
       );
       await client.query(
         `UPDATE tickets SET status = 'open', needs_admin_reply = FALSE, updated_at = $1
