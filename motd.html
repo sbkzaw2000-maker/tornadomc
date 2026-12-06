@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#06101a">
+  <title>Generator MOTD Minecraft — Tornadocode</title>
+  <style>
+    @font-face{font-family:"MinecraftSeven";src:url("https://www.minecraft.net/etc.clientlibs/minecraftnet/clientlibs/clientlib-site/resources/fonts/Minecraft-Seven_v2.woff2") format("woff2");font-style:normal;font-weight:400;font-display:swap}
+    :root{color-scheme:dark;--bg:#080d13;--panel:#11151b;--line:#293440;--ink:#f1f6fc;--muted:#9aabba;--cyan:#54d5ff;--green:#00e51f}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 15% -5%,#123349 0,transparent 30%),var(--bg);color:var(--ink);font:13px "MinecraftSeven",monospace}a{color:inherit;text-decoration:none}.top{height:68px;border-bottom:1px solid #1b2a36;display:flex;align-items:center;justify-content:space-between;padding:0 max(24px,calc((100vw - 1500px)/2));gap:20px}.brand{font-size:20px;font-weight:900;letter-spacing:-.7px}.brand span{color:var(--cyan)}.top nav{display:flex;gap:22px;color:var(--muted);font-size:13px}.top nav a:hover{color:white}main{max-width:1500px;padding:24px;margin:auto}.intro{margin-bottom:18px}.eyebrow{color:var(--cyan);font-size:10px;font-weight:900;letter-spacing:2px;text-transform:uppercase}h1{font-size:30px;letter-spacing:-1px;margin:6px 0}.intro p{margin:0;color:var(--muted);line-height:1.55}.workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}.panel{min-width:0;background:#11151b;border:1px solid var(--line);border-radius:12px;padding:19px}.panel h2{font-size:14px;margin:2px 0 18px}.field{margin-bottom:15px}.label{display:block;font-size:11px;font-weight:800;margin-bottom:7px}.palette{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 9px}.swatch{width:22px;height:22px;border-radius:6px;border:1px solid #697582;padding:0;cursor:pointer}.swatch.active{outline:2px solid white;outline-offset:2px}.entry-row{display:grid;grid-template-columns:29px 1fr auto;gap:7px;align-items:center}.current-color{width:29px;height:29px;border:1px solid #85909b;border-radius:50%;padding:0;background:#00ff00}.input,textarea{width:100%;min-width:0;border:1px solid #303a47;background:#10151c;color:var(--ink);border-radius:9px;padding:10px 11px;font:12px "MinecraftSeven",monospace;outline:none}.input:focus,textarea:focus{border-color:#4b88a3}button{font:inherit;color:var(--ink);border:1px solid #303a47;background:#121820;border-radius:9px;padding:8px 10px;cursor:pointer}button:hover{border-color:#647a8b}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}.format-tools{display:flex;gap:6px;flex-wrap:wrap}.format-tools button{width:34px;height:34px;padding:0;font-size:13px}.format-tools button.active{border-color:#00e51f;color:#00ef2a;background:#102016}.format-tools .bold{font-weight:900}.format-tools .italic{font-style:italic}.format-tools .under{text-decoration:underline}.format-tools .strike{text-decoration:line-through}.format-tools .magic{font-size:17px}.text-input{min-height:40px}.hover-input{min-height:85px;resize:vertical;line-height:1.5}.hint{color:var(--muted);font-size:10px;line-height:1.5;margin:6px 0 0}.server-preview{height:65px;border-radius:9px;margin:7px 0 17px;padding:8px 10px;display:flex;align-items:center;gap:9px;overflow:hidden;background:linear-gradient(90deg,#192b35,#65735d 48%,#293c30);position:relative}.server-preview:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0009,#0003);backdrop-filter:blur(3px)}.server-icon{position:relative;flex:none;width:42px;height:42px;display:grid;place-items:center;background:linear-gradient(145deg,#102d0e,#52b820);border:2px solid #17220f;border-radius:3px;color:#a6ff37;font-size:20px;font-weight:900;text-shadow:2px 2px #12210b}.server-copy{position:relative;min-width:0;flex:1;font:600 12px/1.3 "MinecraftSeven",monospace;text-shadow:1px 2px #111}.server-title{font-weight:900;color:#eee}.motd-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:16px}.server-meta{position:relative;align-self:flex-start;display:flex;gap:8px;color:#e8f4ec;font:11px "MinecraftSeven",monospace;white-space:nowrap}.bars{color:#00ff67;font-size:14px;letter-spacing:-3px}.hover-preview{min-height:CODEpx;border-radius:9px;margin:7px 0 16px;padding:15px;display:flex;align-items:center;justify-content:center;background:linear-gradient(90deg,#182c30,#51644a 50%,#1d3628);position:relative;overflow:hidden}.hover-preview:before{content:"";position:absolute;inset:0;background:#0006;backdrop-filter:blur(4px)}.hover-bubble{position:relative;background:#160925;border:1px solid #6c278e;padding:5px 8px;min-width:180px;max-width:85%;font:12px/1.25 "MinecraftSeven",monospace;box-shadow:0 3px 12px #0009;white-space:pre-wrap;overflow-wrap:anywhere}.output-label{font-size:11px;font-weight:800;margin:10px 0 7px}.output{min-height:82px;resize:vertical;white-space:pre-wrap;font:11px/1.55 Consolas,monospace}.actions{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0 2px}.primary{background:#00ed24;color:#041006;border:0;font-weight:900}.primary:hover{background:#42ff5d}.subtle{font-size:10px;color:var(--muted);margin:7px 0}.notice{padding:10px 12px;border:1px solid #2b4353;background:#0b1b25;border-radius:9px;color:#a9bfce;font-size:10px;line-height:1.55;margin-top:14px}
+    @media(max-width:850px){.workspace{grid-template-columns:1fr}.top{padding:0 18px}.top nav{gap:12px}}@media(max-width:480px){main{padding:13px}.panel{padding:14px}.server-meta{display:none}.entry-row{grid-template-columns:29px minmax(0,1fr) auto}}
+  </style>
+</head>
+<body>
+<header class="top"><a class="brand" href="home.html">tornado<span>code</span></a><nav><a href="home.html#tools">Narzędzia</a><a href="prefix.html">Generator Prefixów</a><a href="tickets.html">Pomoc</a></nav></header>
+<main><div class="intro"><div class="eyebrow">Minecraft · Narzędzia</div><h1>Generator MOTD</h1><p>Stwórz dwuliniowy opis serwera Minecraft Java Edition i skopiuj gotowy wpis <code>motd</code> do pliku <code>server.properties</code> (Vanilla, Paper, Spigot).</p></div>
+<div class="workspace">
+<section class="panel"><h2>Ustawienia</h2>
+  <div class="field"><span class="label">Kolory</span><div class="palette" id="palette"></div><div class="entry-row"><input class="current-color" id="currentColor" type="color" value="#00ff00" aria-label="Wybrany kolor"><input class="input" id="hexValue" value="#00ff00" maxlength="7" aria-label="Kod HEX wybranego koloru"><button type="button" id="insertColor">＋ Wstaw</button></div></div>
+  <div class="field"><span class="label">Formatowanie</span><div class="format-tools"><button type="button" class="bold" data-code="l" title="Pogrubienie">B</button><button type="button" class="italic" data-code="o" title="Kursywa">I</button><button type="button" class="under" data-code="n" title="Podkreślenie">U</button><button type="button" class="strike" data-code="m" title="Przekreślenie">S</button><button type="button" class="magic" data-code="k" title="Obfuscated">✣</button><button type="button" data-code="r" title="Reset formatowania">Tˣ</button></div></div>
+  <div class="field"><label class="label" for="line1">Linia 1</label><input class="input text-input" id="line1" value="&amp;#00ff00&amp;lTwojSerwer.pl &amp;8» &amp;fSurvival i SkyBlock" spellcheck="false"></div>
+  <div class="field"><label class="label" for="line2">Linia 2</label><input class="input text-input" id="line2" value="&amp;7Nowa edycja już &amp;e&amp;lDziś!&amp;7" spellcheck="false"></div>
+  <div class="field"><label class="label" for="hover">Hover</label><textarea class="input hover-input" id="hover" spellcheck="false">&amp;#00ff00&amp;lTwojSerwer.pl
+&amp;7Dołącz do &amp;f90 graczy online
+&amp;edc.twojserwer.pl</textarea><p class="hint">Tekst hover jest osobnym polem dla pluginu obsługującego hover na liście serwerów. Standardowy server.properties go nie zapisuje.</p></div>
+</section>
+<section class="panel"><h2>Wynik</h2><p class="label">Podgląd</p><div class="server-preview"><div class="server-icon">COD</div><div class="server-copy"><div class="server-title">Serwer Minecraft</div><div class="motd-line" id="previewLine1"></div><div class="motd-line" id="previewLine2"></div></div><div class="server-meta"><span>100/101</span><span class="bars">▮▮▮▮</span></div></div>
+<p class="label">Podgląd hovera</p><div class="hover-preview"><div class="hover-bubble" id="hoverPreview"></div></div>
+<div class="output-label">server.properties</div><textarea class="input output" id="motdOutput" readonly spellcheck="false"></textarea><div class="actions"><button class="primary" id="copyMotd" type="button">▣ Kopiuj MOTD</button><button id="downloadProperties" type="button">↓ Pobierz wpis MOTD</button></div>
+<div class="output-label">Tekst hover (dla pluginu obsługującego własny hover)</div><textarea class="input output" id="hoverOutput" readonly spellcheck="false"></textarea><div class="actions"><button id="copyHover" type="button">▣ Kopiuj hover</button></div>
+<div class="notice">Kolory i formatowanie zapisuj kodami Minecraft, np. <code>&amp;a</code>, <code>&amp;6</code>, <code>&amp;l</code> lub hex <code>&amp;#00ff00</code>. Generator zamienia je na zapis Unicode <code>\u00A7</code> wymagany w <code>server.properties</code>. Wartość zawiera dwie linie połączone przez <code>\n</code>. Wklej tylko wygenerowany wpis zamiast istniejącego <code>motd=</code>, zapisz plik i zrestartuj serwer. Jeśli korzystasz z Velocity/BungeeCord, MOTD może być ustawiane w konfiguracji proxy. Pole hover jest tylko tekstem dla pluginu, który obsługuje własny tooltip — standardowy <code>server.properties</code> nie ma ustawienia hover.</div>
+</section></div></main>
+<script>
+(() => {
+  const $=id=>document.getElementById(id);
+  const colors=[['0','#000000'],['1','#0000AA'],['2','#00AA00'],['3','#00AAAA'],['4','#AA0000'],['5','#AA00AA'],['6','#FFAA00'],['7','#AAAAAA'],['8','#555555'],['9','#5555FF'],['a','#55FF55'],['b','#55FFFF'],['c','#FF5555'],['d','#FF55FF'],['e','#FFFF55'],['f','#FFFFFF']];
+  const inputs=[$('line1'),$('line2'),$('hover')];let active=$('line1');
+  inputs.forEach(el=>el.addEventListener('focus',()=>active=el));
+  function insertAtCursor(el,text){const start=el.selectionStart??el.value.length,end=el.selectionEnd??el.value.length;el.value=el.value.slice(0,start)+text+el.value.slice(end);el.focus();el.setSelectionRange(start+text.length,start+text.length);refresh();}
+  function addColor(code){insertAtCursor(active,'&'+code);}
+  function setColor(code,hex){$('currentColor').value=hex;$('hexValue').value=hex;addColor(code);document.querySelectorAll('.swatch').forEach(b=>b.classList.toggle('active',b.dataset.code===code));}
+  colors.forEach(([code,hex])=>{const b=document.createElement('button');b.type='button';b.className='swatch';b.style.background=hex;b.title=`&${code} · ${hex}`;b.dataset.code=code;b.addEventListener('click',()=>setColor(code,hex));$('palette').appendChild(b);});
+  $('currentColor').addEventListener('input',()=>{$('hexValue').value=$('currentColor').value;});
+  $('insertColor').addEventListener('click',()=>{const hex=$('hexValue').value.trim().toLowerCase();const found=colors.find(([,v])=>v.toLowerCase()===hex);if(found)addColor(found[0]);else if(/^#[0-9a-f]{6}$/.test(hex))insertAtCursor(active,'&'+hex);else addColor('f');});
+  document.querySelectorAll('[data-code]').forEach(b=>b.addEventListener('click',()=>insertAtCursor(active,'&'+b.dataset.code)));
+  function parseLegacy(input){
+    const value=String(input??'').replace(/§/g,'&');let out='',color='#FFFFFF',bold=false,italic=false,under=false,strike=false,magic=false;
+    const codeColors={0:'#000000',1:'#0000AA',2:'#00AA00',3:'#00AAAA',4:'#AA0000',5:'#AA00AA',6:'#FFAA00',7:'#AAAAAA',8:'#555555',9:'#5555FF',a:'#55FF55',b:'#55FFFF',c:'#FF5555',d:'#FF55FF',e:'#FFFF55',f:'#FFFFFF'};
+    const esc=s=>s.replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    const chunks=value.split(/(&#[0-9a-f]{6}|&[0-9a-fk-or])/gi);
+    for(const chunk of chunks){
+      if(/^&#[0-9a-f]{6}$/i.test(chunk)){color='#'+chunk.slice(2);bold=italic=under=strike=magic=false;continue;}
+      if(/^&[0-9a-fk-or]$/i.test(chunk)){const c=chunk[1].toLowerCase();if(codeColors[c]){color=codeColors[c];bold=italic=under=strike=magic=false;}else if(c==='l')bold=true;else if(c==='o')italic=true;else if(c==='n')under=true;else if(c==='m')strike=true;else if(c==='k')magic=true;else if(c==='r'){color='#FFFFFF';bold=italic=under=strike=magic=false;}continue;}
+      if(!chunk)continue;let txt=esc(chunk);if(magic)txt=txt.replace(/\S/g,'✦');let css=`color:${color};`;if(bold)css+='font-weight:900;';if(italic)css+='font-style:italic;';let dec=[];if(under)dec.push('underline');if(strike)dec.push('line-through');if(dec.length)css+=`text-decoration:${dec.join(' ')};`;out+=`<span style="${css}">${txt}</span>`;
+    }return out;
+  }
+  function toLegacy(s){return String(s??'').replace(/&#([0-9a-f]{6})/gi,(_,hex)=>'§x'+hex.split('').map(ch=>'§'+ch).join('')).replace(/&([0-9a-fk-or])/gi,'§$1');}
+  function unicodeEscape(s){let out='';for(const ch of s){let cp=ch.codePointAt(0);if(cp<=127){out+=ch;continue;}if(cp<=0xFFFF){out+='\\u'+cp.toString(16).toUpperCase().padStart(4,'0');continue;}cp-=0x10000;const high=0xD800+(cp>>10),low=0xDC00+(cp&0x3FF);out+='\\u'+high.toString(16).toUpperCase()+'\\u'+low.toString(16).toUpperCase();}return out;}
+  function refresh(){
+    $('previewLine1').innerHTML=parseLegacy($('line1').value);$('previewLine2').innerHTML=parseLegacy($('line2').value);$('hoverPreview').innerHTML=parseLegacy($('hover').value);
+    const line1=unicodeEscape(toLegacy($('line1').value));const line2=unicodeEscape(toLegacy($('line2').value));
+    $('motdOutput').value=`motd=${line1}\\n${line2}`;
+    $('hoverOutput').value=toLegacy($('hover').value);
+  }
+  async function copy(id,button,original){try{await navigator.clipboard.writeText($(id).value);button.textContent='Skopiowano ✓';setTimeout(()=>button.textContent=original,1400);}catch{$(id).select();document.execCommand('copy');}}
+  $('copyMotd').addEventListener('click',()=>copy('motdOutput',$('copyMotd'),'▣ Kopiuj MOTD'));
+  $('copyHover').addEventListener('click',()=>copy('hoverOutput',$('copyHover'),'▣ Kopiuj hover'));
+  $('downloadProperties').addEventListener('click',()=>{const blob=new Blob([$('motdOutput').value+'\n'],{type:'text/plain;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='motd-server.properties.txt';a.click();URL.revokeObjectURL(a.href);});
+  [...inputs].forEach(el=>el.addEventListener('input',refresh));refresh();
+})();
+</script>
+  <script src="./discord-auth-backend/auth-config.js?v=20261205"></script>
+  <script src="./site-maintenance.js?v=20261206" defer></script>
+  <script src="./discord-auth-backend/auth-widget.js?v=20261205-discord-oauth-v2" defer></script>
+</body>
+</html>

@@ -1,0 +1,587 @@
+
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#06101a">
+  <title>Panel administratora — Tornadocode</title>
+  <style>
+    :root {
+      --ink: #edf7ff;
+      --muted: #99afc0;
+      --cyan: #54d5ff;
+      --blue: #4d7cff;
+      --bg: #06101a;
+      --panel: #0b1925;
+      --line: #1d3545;
+      --green: #73dfa1;
+      --red: #ff9292;
+      --yellow: #ffd166;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 85% 0,#123451 0,transparent 25%),var(--bg);
+      color: var(--ink);
+      font: 14px/1.55 Inter,Segoe UI,Arial,sans-serif;
+    }
+
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    header {
+      min-height: 72px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 14px max(22px,calc((100vw - 1200px)/2));
+    }
+
+    .brand {
+      font-size: 21px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .brand span { color: var(--cyan); }
+
+    header nav {
+      display: flex;
+      gap: 20px;
+      align-items: center;
+      color: var(--muted);
+    }
+
+    main {
+      max-width: 1200px;
+      margin: auto;
+      padding: 38px 22px 70px;
+    }
+
+    .eyebrow {
+      color: var(--cyan);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 2.5px;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      font-size: clamp(30px,5vw,44px);
+      line-height: 1.1;
+      margin: 8px 0;
+    }
+
+    h2 { font-size: 19px; margin: 0 0 16px; }
+    .lead { color: var(--muted); margin: 0 0 26px; }
+
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: linear-gradient(145deg,#0d202d,#091620);
+      padding: 21px;
+      margin-top: 18px;
+      box-shadow: 0 18px 55px #0002;
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4,minmax(0,1fr));
+      gap: 14px;
+    }
+
+    .stat {
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #0a1924;
+    }
+
+    .stat-label { color: var(--muted); font-size: 12px; }
+    .stat-value { font-size: 30px; font-weight: 800; margin-top: 4px; }
+
+    .actions { display: flex; gap: 9px; flex-wrap: wrap; }
+
+    .tc-button {
+      border: 1px solid #496171;
+      border-radius: 8px;
+      background: #102b3c;
+      color: #fff;
+      padding: 10px 14px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .tc-button:hover {
+      border-color: var(--cyan);
+      background: #16425b;
+    }
+
+    .tc-primary {
+      border-color: transparent;
+      background: linear-gradient(135deg,var(--cyan),var(--blue));
+      color: #06101a;
+    }
+
+    .tc-danger {
+      border-color: #a64b58;
+      background: #3a1820;
+    }
+
+    .tc-success {
+      border-color: #286b4a;
+      background: #123b2b;
+    }
+
+    input {
+      min-width: 220px;
+      max-width: 100%;
+      border: 1px solid #456274;
+      border-radius: 8px;
+      background: #07131c;
+      color: #fff;
+      padding: 10px 12px;
+      font: inherit;
+    }
+
+    input::placeholder { color: #71899a; }
+
+    #admin-status {
+      min-height: 24px;
+      margin: 14px 0 0;
+      color: var(--muted);
+    }
+
+    #admin-status[data-type=success] { color: var(--green); }
+    #admin-status[data-type=error] { color: var(--red); }
+    #admin-status[data-type=warning] { color: var(--yellow); }
+
+    .table-wrap {
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 720px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--line);
+      vertical-align: middle;
+    }
+
+    th {
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: #091722;
+    }
+
+    td { font-size: 13px; }
+    tr:last-child td { border-bottom: 0; }
+
+    .empty-cell {
+      text-align: center;
+      color: var(--muted);
+      padding: 24px;
+    }
+
+    .gate {
+      max-width: 620px;
+      margin: 38px auto;
+      text-align: center;
+      padding: 30px;
+    }
+
+    .gate p { color: var(--muted); }
+
+    [hidden] { display: none !important; }
+
+    .notice-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .notice {
+      padding: 17px;
+      border-radius: 10px;
+      background: #091722;
+      border: 1px solid var(--line);
+    }
+
+    .notice p { color: var(--muted); }
+    .notice p[data-active="true"] { color: var(--yellow); }
+    .notice button:disabled { opacity: .6; cursor: wait; }
+
+    select, textarea {
+      min-width: 180px;
+      max-width: 100%;
+      border: 1px solid #456274;
+      border-radius: 8px;
+      background: #07131c;
+      color: #fff;
+      padding: 10px 12px;
+      font: inherit;
+    }
+
+    textarea { width: 100%; resize: vertical; min-height: 100px; }
+    label { color: var(--muted); font-size: 12px; font-weight: 700; }
+
+    .ticket-layout {
+      display: grid;
+      grid-template-columns: minmax(260px, .75fr) minmax(0, 1.25fr);
+      gap: 14px;
+      align-items: start;
+    }
+    .ticket-list-wrap, .ticket-conversation, .ticket-empty-detail {
+      min-width: 0;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: #081722;
+      overflow: hidden;
+    }
+    .ticket-list-heading { padding: 12px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; }
+    .ticket-list { max-height: 620px; overflow: auto; }
+    .ticket-item { display: block; width: 100%; padding: 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+    .ticket-item:hover, .ticket-item.is-selected { background: #102b3c; }
+    .ticket-item:last-child { border-bottom: 0; }
+    .ticket-item-top, .ticket-item-meta, .ticket-reply-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .ticket-item strong { display: block; overflow-wrap: anywhere; }
+    .ticket-item small { color: var(--muted); display: block; margin-top: 5px; }
+    .ticket-pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 3px 8px; background: #17364a; color: #a9dff0; font-size: 10px; font-weight: 800; white-space: nowrap; }
+    .ticket-pill.needs-reply { background: #493416; color: #ffd98a; }
+    .ticket-pill.closed { background: #26333b; color: #a4b4bf; }
+    .ticket-conversation { padding: 16px; }
+    .ticket-conversation-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
+    .ticket-conversation-head h3 { margin: 4px 0; overflow-wrap: anywhere; }
+    .ticket-messages { display: grid; gap: 10px; max-height: 420px; overflow: auto; padding: 16px 2px; }
+    .ticket-message { max-width: 92%; padding: 12px 14px; border: 1px solid #234457; border-radius: 12px; background: #102535; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .ticket-message.admin { justify-self: end; border-color: #315d7a; background: #12364c; }
+    .ticket-message.user { justify-self: start; }
+    .ticket-message-head { display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; margin-bottom: 7px; color: #8eb3c5; font-size: 10px; font-weight: 800; }
+    .ticket-reply-form { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 14px; }
+    .ticket-reply-actions { flex-wrap: wrap; }
+    .ticket-empty-detail { min-height: 280px; display: grid; align-content: center; justify-items: center; text-align: center; padding: 28px; }
+    .ticket-empty-icon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 14px; background: #123448; color: var(--cyan); font-size: 22px; margin-bottom: 12px; }
+    .ticket-empty-detail p { max-width: 280px; }
+    .user-row-actions { display: flex; gap: 7px; flex-wrap: wrap; min-width: 190px; }
+    .user-row-actions .tc-button { padding: 8px 10px; font-size: 11px; }
+
+    .small { font-size: 12px; color: var(--muted); }
+
+    @media(max-width:800px) {
+      .stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      .notice-grid { grid-template-columns: 1fr; }
+      .ticket-layout { grid-template-columns: 1fr; }
+      .ticket-list { max-height: 360px; }
+      header { align-items: flex-start; flex-direction: column; }
+    }
+
+    @media(max-width:460px) {
+      main { padding: 26px 14px 50px; }
+      .panel { padding: 15px; }
+    }
+  
+
+    /* Menu konta: poprawki wyłącznie dla panelu administratora.
+       Na tej stronie globalny selektor `header` wpływał na nagłówek
+       modala konta, dlatego resetujemy go tylko wewnątrz tego modala. */
+    body.tc-admin-page {
+      overflow-x: hidden;
+    }
+
+    body.tc-admin-page #tornadocode-account-modal.tc-account-pro {
+      position: fixed !important;
+      inset: 0 !important;
+      display: grid !important;
+      grid-template-columns: minmax(0, 1fr) !important;
+      justify-items: center !important;
+      align-items: center !important;
+      width: auto !important;
+      min-width: 0 !important;
+      max-width: none !important;
+      box-sizing: border-box !important;
+      padding: clamp(10px, 2.5vw, 22px) !important;
+      overflow-x: hidden !important;
+    }
+
+    body.tc-admin-page #tornadocode-account-modal .tc-account-pro-card {
+      display: block !important;
+      justify-self: center !important;
+      width: 100% !important;
+      max-width: 690px !important;
+      min-width: 0 !important;
+      margin: 0 !important;
+      box-sizing: border-box !important;
+    }
+
+    /* Reset globalnego header{} z admin.html dla nagłówka menu konta. */
+    body.tc-admin-page #tornadocode-account-modal .tc-account-pro-head {
+      display: flex !important;
+      min-height: 0 !important;
+      align-items: flex-start !important;
+      justify-content: space-between !important;
+      gap: 16px !important;
+      width: 100% !important;
+      margin: 0 0 22px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      text-align: left !important;
+    }
+
+    body.tc-admin-page #tornadocode-account-modal .tc-account-pro-head > div {
+      flex: 1 1 auto !important;
+      min-width: 0 !important;
+      text-align: left !important;
+    }
+
+    body.tc-admin-page #tornadocode-account-modal .tc-account-pro-title {
+      text-align: left !important;
+    }
+
+    @media (max-width: 760px) {
+      body.tc-admin-page #tornadocode-account-modal.tc-account-pro {
+        padding: 12px !important;
+      }
+
+      body.tc-admin-page #tornadocode-account-modal .tc-account-pro-card {
+        width: 100% !important;
+        max-height: calc(100dvh - 24px) !important;
+      }
+    }
+
+    @media (max-width: 560px) {
+      body.tc-admin-page #tornadocode-account-modal.tc-account-pro {
+        padding: 10px !important;
+      }
+
+      body.tc-admin-page #tornadocode-account-modal .tc-account-pro-card {
+        max-height: calc(100dvh - 20px) !important;
+      }
+    }
+
+  </style>
+</head>
+<body class="tc-admin-page">
+
+<header>
+  <a class="brand" href="home.html">tornado<span>code</span></a>
+  <nav>
+    <a href="home.html">Strona główna</a>
+    <a href="rozpocznij-projekt.html">Projekty</a>
+  </nav>
+</header>
+
+<main>
+  <div class="eyebrow">Zarządzanie platformą</div>
+  <h1 id="admin-page-title">Panel administratora</h1>
+  <p class="lead" id="admin-page-description">
+    Zarządzaj kontami, dostępem Premium i zgłoszeniami użytkowników.
+  </p>
+
+  <section id="admin-gate" class="panel gate">
+    <h2>Weryfikacja uprawnień</h2>
+    <p id="admin-gate-message">Sprawdzam konto…</p>
+    <button id="admin-refresh" class="tc-button tc-primary" type="button">
+      Sprawdź ponownie
+    </button>
+    <p class="small"><a href="ticket-staff.html">Otwórz panel obsługi ticketów</a></p>
+    <p class="small">
+      Zaloguj się i połącz konto Discord.
+      Dostęp do tego panelu wymaga roli ADMIN_ROLE_ID. Obsługa ticketów z rolą VIEV_TICKETS ma osobny panel:
+    </p>
+  </section>
+
+  <div id="admin-panel" hidden>
+
+    <div class="stats" data-admin-only>
+      <div class="stat">
+        <div class="stat-label">Wszystkie konta</div>
+        <div class="stat-value" id="stat-users">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Aktywne Premium</div>
+        <div class="stat-value" id="stat-premium">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Połączone Discordy</div>
+        <div class="stat-value" id="stat-discord">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">Tickety bez odpowiedzi</div>
+        <div class="stat-value" id="stat-unanswered-tickets">—</div>
+      </div>
+    </div>
+
+    <section class="panel" data-admin-only>
+      <div class="panel-head">
+        <h2>Użytkownicy</h2>
+        <button id="reload-data" class="tc-button" type="button">
+          Odśwież dane
+        </button>
+      </div>
+
+      <div class="actions" style="margin-bottom:14px">
+        <input id="user-search" type="search"
+          placeholder="Szukaj e-maila lub nazwy użytkownika">
+        <button id="user-search-button"
+          class="tc-button tc-primary" type="button">
+          Szukaj
+        </button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>E-mail</th>
+              <th>Nazwa użytkownika</th>
+              <th>Premium</th>
+              <th>Utworzono</th>
+              <th>Akcja</th>
+            </tr>
+          </thead>
+          <tbody id="user-rows">
+            <tr><td class="empty-cell" colspan="5">Ładowanie…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" id="admin-tickets-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Tickety użytkowników</h2>
+          <p class="small" id="ticket-owner-label">Obsługuj zgłoszenia i odpowiadaj użytkownikom.</p>
+        </div>
+        <div class="actions">
+          <input id="ticket-search" type="search" placeholder="Szukaj tematu lub e-maila">
+          <select id="ticket-filter" aria-label="Filtr ticketów">
+            <option value="needs-reply">Wymagają odpowiedzi</option>
+            <option value="open">Otwarte</option>
+            <option value="closed">Zamknięte</option>
+            <option value="all">Wszystkie</option>
+          </select>
+          <button id="ticket-clear-user-filter" class="tc-button" type="button" hidden>Wszystkie konta</button>
+          <button id="ticket-reload" class="tc-button" type="button">Odśwież</button>
+        </div>
+      </div>
+
+      <div class="ticket-layout">
+        <div class="ticket-list-wrap">
+          <div class="ticket-list-heading">Lista zgłoszeń</div>
+          <div id="ticket-list" class="ticket-list" aria-live="polite">
+            <p class="empty-cell">Ładowanie ticketów…</p>
+          </div>
+        </div>
+
+        <article id="ticket-conversation" class="ticket-conversation" hidden>
+          <div class="ticket-conversation-head">
+            <div>
+              <div class="eyebrow">Rozmowa</div>
+              <h3 id="ticket-detail-subject">Ticket</h3>
+              <p id="ticket-detail-meta" class="small"></p>
+            </div>
+            <div class="actions">
+              <button id="ticket-close-button" class="tc-button tc-danger" type="button">Zamknij ticket</button>
+              <button id="ticket-delete-button" class="tc-button tc-danger" type="button" title="Nieodwracalne usunięcie ticketa i całej historii wiadomości">Usuń na stałe</button>
+            </div>
+          </div>
+          <div id="ticket-messages" class="ticket-messages" aria-live="polite"></div>
+          <form id="ticket-reply-form" class="ticket-reply-form">
+            <label for="ticket-reply-message">Odpowiedź dla użytkownika</label>
+            <textarea id="ticket-reply-message" rows="4" maxlength="5000" required placeholder="Napisz odpowiedź…"></textarea>
+            <div class="ticket-reply-actions">
+              <span class="small">Odpowiedź zostanie zapisana w historii ticketa.</span>
+              <button id="ticket-reply-submit" class="tc-button tc-primary" type="submit">Wyślij odpowiedź</button>
+            </div>
+          </form>
+        </article>
+        <div id="ticket-empty-detail" class="ticket-empty-detail">
+          <div class="ticket-empty-icon">✉</div>
+          <strong>Wybierz ticket</strong>
+          <p class="small">Kliknij zgłoszenie z listy, aby zobaczyć rozmowę i odpowiedzieć.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-admin-only>
+      <h2>Aktualności i obsługa</h2>
+
+      <div class="notice-grid">
+        <div class="notice">
+          <h3>Nowe funkcje</h3>
+          <p>Włącz ekran informujący użytkowników o pracach nad nowymi funkcjami.</p>
+          <p id="feature-maintenance-state" class="small">Stan: sprawdzanie…</p>
+          <button id="feature-button"
+            class="tc-button tc-success" type="button">
+            Dodaj nowe funkcje
+          </button>
+        </div>
+
+        <div class="notice">
+          <h3>Naprawianie błędów</h3>
+          <p>Włącz ekran informujący użytkowników o naprawianiu błędów.</p>
+          <p id="bugs-maintenance-state" class="small">Stan: sprawdzanie…</p>
+          <button id="bugs-button"
+            class="tc-button tc-danger" type="button">
+            Naprawianie błędów
+          </button>
+        </div>
+      </div>
+
+      <p id="admin-status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="panel" data-admin-only>
+      <h2>Historia działań administratorów</h2>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Działanie</th>
+              <th>Administrator</th>
+              <th>Użytkownik</th>
+              <th>Data</th>
+            </tr>
+          </thead>
+          <tbody id="audit-rows">
+            <tr><td class="empty-cell" colspan="4">Ładowanie…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<script src="./discord-auth-backend/auth-config.js?v=20261206"></script>
+<script src="./site-maintenance.js?v=20261206" defer></script>
+<script src="./discord-auth-backend/auth-widget.js?v=20261205-discord-oauth-v2" defer></script>
+<script src="./admin-panel.js?v=20261205-discord-names-v3" defer></script>
+
+</body>
+</html>

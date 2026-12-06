@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#06101a">
+  <title>Nauka HTML — Tornadocode</title>
+  <style>
+    :root {
+      --ink:#edf7ff; --muted:#99afc0; --cyan:#54d5ff; --blue:#4d7cff;
+      --bg:#06101a; --card:#0b1925; --line:#183344; --green:#73dfa1;
+      --red:#ff7777;
+    }
+    * { box-sizing:border-box; }
+    html { scroll-behavior:smooth; }
+    body {
+      margin:0; min-height:100vh; color:var(--ink);
+      font-family:Inter,Segoe UI,Arial,sans-serif;
+      background:radial-gradient(circle at 80% 0%,#123451 0,transparent 25%),var(--bg);
+    }
+    a { color:inherit; }
+    .topbar {
+      height:76px; display:flex; align-items:center; justify-content:space-between;
+      max-width:1440px; margin:auto; padding:0 28px; border-bottom:1px solid #142633;
+    }
+    .brand { color:var(--ink); text-decoration:none; font-size:21px; font-weight:800; letter-spacing:-.5px; }
+    .brand span { color:var(--cyan); }
+    .top-links { display:flex; gap:26px; align-items:center; }
+    .top-links a { color:var(--muted); text-decoration:none; font-size:14px; }
+    .top-links a:hover { color:white; }
+    .layout { max-width:1440px; margin:auto; padding:28px; display:grid; grid-template-columns:260px minmax(0,1fr); gap:26px; }
+    aside {
+      align-self:start; position:sticky; top:20px; padding:22px 16px;
+      border:1px solid var(--line); border-radius:14px;
+      background:linear-gradient(145deg,#0d202d,#091620);
+    }
+    .course-label { color:var(--cyan); text-transform:uppercase; letter-spacing:2px; font-size:10px; font-weight:800; padding:0 10px; }
+    aside h2 { font-size:19px; margin:9px 10px 18px; }
+    .progress-meta { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; margin:0 10px 8px; }
+    .progress-track { height:6px; background:#1b3444; border-radius:20px; margin:0 10px 22px; overflow:hidden; }
+    .progress-fill { width:0%; height:100%; background:linear-gradient(90deg,var(--cyan),var(--blue)); transition:width .25s; }
+    .lesson-nav { display:grid; gap:6px; }
+    .lesson-nav button {
+      width:100%; text-align:left; border:1px solid transparent; background:transparent;
+      color:var(--muted); border-radius:8px; padding:11px 10px; cursor:pointer;
+      font:inherit; font-size:13px; display:flex; gap:10px; align-items:center;
+    }
+    .lesson-nav button:hover { background:#102635; color:white; }
+    .lesson-nav button.active { color:var(--ink); border-color:#24536a; background:#103044; }
+    .lesson-nav button.done .lesson-number { color:var(--green); border-color:#397e61; }
+    .lesson-number {
+      width:25px; height:25px; display:grid; place-items:center; flex:none;
+      border:1px solid #345365; border-radius:7px; color:var(--cyan); font-size:11px;
+    }
+    main { min-width:0; }
+    .hero {
+      padding:35px 38px; border:1px solid var(--line); border-radius:15px;
+      background:linear-gradient(120deg,#0d202d,#0a1924); margin-bottom:22px;
+      display:flex; justify-content:space-between; align-items:center; gap:20px;
+    }
+    .eyebrow { color:var(--cyan); text-transform:uppercase; letter-spacing:3px; font-size:11px; font-weight:800; }
+    h1 { font-size:clamp(34px,5vw,52px); letter-spacing:-2.5px; margin:12px 0; line-height:1.05; }
+    h1 span { color:var(--cyan); }
+    .hero p { color:var(--muted); max-width:620px; line-height:1.7; margin:0; }
+    .html-mark {
+      width:94px; height:106px; flex:none; display:grid; place-items:center;
+      font-size:48px; font-weight:900; color:#fff; background:linear-gradient(145deg,#ff8b45,#e34c26);
+      clip-path:polygon(10% 0,90% 0,80% 88%,50% 100%,20% 88%);
+      filter:drop-shadow(0 15px 25px #e34c2640);
+    }
+    .lesson-card {
+      border:1px solid var(--line); border-radius:14px; overflow:hidden;
+      background:linear-gradient(145deg,#0d202d,#091620);
+    }
+    .lesson-head { padding:28px 32px 22px; border-bottom:1px solid #183344; }
+    .lesson-kicker { color:var(--cyan); font-size:12px; font-weight:800; letter-spacing:2px; text-transform:uppercase; }
+    h2 { font-size:30px; letter-spacing:-1px; margin:9px 0; }
+    .lesson-intro { color:var(--muted); line-height:1.7; margin:0; }
+    .lesson-body { padding:28px 32px 32px; }
+    .content-grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+    .info-box { border:1px solid #203d4e; border-radius:10px; padding:18px; background:#091722; }
+    .info-box h3 { margin:0 0 10px; font-size:16px; }
+    .info-box p, .info-box li { color:var(--muted); font-size:14px; line-height:1.7; }
+    .info-box ul { padding-left:19px; margin:8px 0 0; }
+    code:not(pre code) { color:#80ddff; background:#102b3b; border-radius:4px; padding:2px 5px; }
+    .code-title { display:flex; justify-content:space-between; align-items:center; color:var(--muted); font-size:12px; margin:24px 0 9px; }
+    .code-window { border:1px solid #1f3a4a; border-radius:10px; overflow:hidden; background:#07131d; }
+    .code-bar { height:39px; display:flex; align-items:center; gap:7px; padding:0 13px; background:#10232f; }
+    .dot { width:9px; height:9px; border-radius:50%; background:#ff6b6b; }
+    .dot:nth-child(2) { background:#ffd166; } .dot:nth-child(3) { background:#62d69b; }
+    pre { margin:0; padding:18px 20px; overflow:auto; color:#b7cbd7; font:13px/1.8 Consolas,monospace; }
+    .tag { color:#58d7ff; } .attr { color:#83aaff; } .str { color:#73dfa1; }
+    .task { margin-top:24px; padding:20px; border:1px solid #24536a; border-radius:10px; background:#0b2230; }
+    .task h3 { margin:0 0 8px; }
+    .task p { color:var(--muted); line-height:1.6; margin:0 0 13px; font-size:14px; }
+    .task textarea {
+      width:100%; min-height:125px; resize:vertical; border:1px solid #345365; border-radius:8px;
+      padding:13px; color:#e7f5ff; background:#06121b; font:13px/1.6 Consolas,monospace; outline:none;
+    }
+    .task textarea:focus { border-color:var(--cyan); }
+    .task-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+    .btn {
+      border:1px solid #456274; border-radius:8px; padding:11px 16px; color:white;
+      background:transparent; font-weight:700; font-size:13px; cursor:pointer;
+    }
+    .btn.primary { border:0; color:#04111a; background:linear-gradient(135deg,var(--cyan),var(--blue)); }
+    .btn:hover { filter:brightness(1.12); }
+    .feedback { min-height:22px; margin-top:10px; font-size:13px; color:var(--muted); }
+    .feedback.good { color:var(--green); } .feedback.bad { color:var(--red); }
+    .lesson-footer { display:flex; justify-content:space-between; gap:12px; margin-top:25px; padding-top:20px; border-top:1px solid #183344; }
+    .lesson-footer .btn:disabled { opacity:.35; cursor:not-allowed; }
+    .preview { margin-top:24px; border:1px solid #203d4e; border-radius:10px; overflow:hidden; }
+    .preview-head { padding:11px 15px; color:var(--muted); background:#10232f; font-size:12px; }
+    .preview iframe { display:block; width:100%; height:180px; border:0; background:white; }
+    footer { max-width:1440px; margin:auto; padding:25px; border-top:1px solid #142633; color:var(--muted); text-align:center; font-size:12px; }
+    @media(max-width:900px) {
+      .layout { grid-template-columns:1fr; padding:18px; }
+      aside { position:static; }
+      .lesson-nav { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .hero { padding:28px; }
+    }
+    @media(max-width:600px) {
+      .topbar { padding:0 18px; height:66px; }
+      .top-links { gap:13px; } .top-links a { font-size:12px; }
+      .layout { padding:13px; gap:15px; }
+      .hero { padding:24px 20px; } .html-mark { width:65px; height:76px; font-size:34px; }
+      .lesson-head,.lesson-body { padding:22px 19px; }
+      .content-grid { grid-template-columns:1fr; }
+      h2 { font-size:25px; }
+      .lesson-nav { grid-template-columns:1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="home.html">tornado<span>code</span></a>
+    <div class="top-links">
+      <a href="home.html#services">Usługi</a>
+      <a href="home.html">Strona główna</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div class="course-label">Kurs dla początkujących</div>
+      <h2>HTML od zera</h2>
+      <div class="progress-meta"><span>Twój postęp</span><strong id="progress-text">0 / 12</strong></div>
+      <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+      <div class="lesson-nav" id="lesson-nav">
+        <button class="active" data-lesson="0"><span class="lesson-number">01</span> Czym jest HTML?</button>
+        <button data-lesson="1"><span class="lesson-number">02</span> Szkielet strony</button>
+        <button data-lesson="2"><span class="lesson-number">03</span> Nagłówki i tekst</button>
+        <button data-lesson="3"><span class="lesson-number">04</span> Linki i obrazy</button>
+        <button data-lesson="4"><span class="lesson-number">05</span> Listy</button>
+        <button data-lesson="5"><span class="lesson-number">06</span> Własna strona</button>
+        <button data-lesson="6"><span class="lesson-number">07</span> Tabele</button>
+        <button data-lesson="7"><span class="lesson-number">08</span> Formularze</button>
+        <button data-lesson="8"><span class="lesson-number">09</span> Semantyczne HTML</button>
+        <button data-lesson="9"><span class="lesson-number">10</span> div i span</button>
+        <button data-lesson="10"><span class="lesson-number">11</span> Pierwszy CSS</button>
+        <button data-lesson="11"><span class="lesson-number">12</span> Projekt finalny</button>
+      </div>
+    </aside>
+
+    <main>
+      <section class="hero">
+        <div>
+          <div class="eyebrow">Tornadocode academy</div>
+          <h1>Naucz się <span>HTML.</span></h1>
+          <p>Poznaj podstawy tworzenia stron internetowych. Czytaj krótkie lekcje, analizuj przykłady i wykonuj zadania bezpośrednio na stronie.</p>
+        </div>
+        <div class="html-mark" aria-label="HTML5">5</div>
+      </section>
+
+      <section class="lesson-card">
+        <div class="lesson-head">
+          <div class="lesson-kicker" id="lesson-kicker">Lekcja 01 • Podstawy</div>
+          <h2 id="lesson-title">Czym jest HTML?</h2>
+          <p class="lesson-intro" id="lesson-intro">HTML to język znaczników, który określa strukturę i zawartość strony internetowej.</p>
+        </div>
+        <div class="lesson-body">
+          <div class="content-grid">
+            <div class="info-box">
+              <h3>Co warto wiedzieć?</h3>
+              <div id="lesson-explanation">
+                <p>HTML pochodzi od angielskiego <strong>HyperText Markup Language</strong>. Za jego pomocą dodajesz na stronie nagłówki, akapity, obrazy, linki i wiele innych elementów.</p>
+                <p>HTML nie jest językiem programowania — jest językiem znaczników.</p>
+              </div>
+            </div>
+            <div class="info-box">
+              <h3>Najważniejsze informacje</h3>
+              <ul id="lesson-points">
+                <li>Znaczniki zapisujemy w nawiasach ostrych, np. <code>&lt;p&gt;</code>.</li>
+                <li>Większość znaczników ma otwarcie i zamknięcie.</li>
+                <li>Przeglądarka odczytuje HTML i wyświetla stronę.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="code-title"><span>Przykład kodu</span><span id="code-label">index.html</span></div>
+          <div class="code-window">
+            <div class="code-bar"><i class="dot"></i><i class="dot"></i><i class="dot"></i></div>
+            <pre><code id="lesson-code"><span class="tag">&lt;h1&gt;</span>Moja pierwsza strona<span class="tag">&lt;/h1&gt;</span>
+<span class="tag">&lt;p&gt;</span>Uczę się HTML!<span class="tag">&lt;/p&gt;</span></code></pre>
+          </div>
+
+          <div class="task">
+            <h3 id="task-title">Twoje pierwsze zadanie</h3>
+            <p id="task-description">Wpisz kod, który wyświetli nagłówek „Witaj, świecie!” za pomocą znacznika h1.</p>
+            <textarea id="answer" spellcheck="false" aria-label="Pole na kod HTML" placeholder="Wpisz tutaj swój kod HTML..."></textarea>
+            <div class="task-actions">
+              <button class="btn primary" id="check-btn">Sprawdź zadanie</button>
+              <button class="btn" id="show-btn">Pokaż podpowiedź</button>
+              <button class="btn" id="preview-btn">Podgląd kodu</button>
+            </div>
+            <div class="feedback" id="feedback" aria-live="polite"></div>
+            <div class="preview" id="preview-box" hidden>
+              <div class="preview-head">Podgląd wyniku w przeglądarce</div>
+              <iframe id="preview-frame" title="Podgląd strony HTML" sandbox=""></iframe>
+            </div>
+          </div>
+
+          <div class="lesson-footer">
+            <button class="btn" id="prev-btn" disabled>← Poprzednia lekcja</button>
+            <button class="btn primary" id="next-btn">Ukończ i dalej →</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer>© 2026 Tornadocode. Wszystkie prawa zastrzeżone.</footer>
+
+  <script>
+    const lessons = [
+      {
+        title:"Czym jest HTML?",
+        intro:"HTML to język znaczników, który określa strukturę i zawartość strony internetowej.",
+        kicker:"Lekcja 01 • Podstawy",
+        explanation:"<p>HTML pochodzi od angielskiego <strong>HyperText Markup Language</strong>. Za jego pomocą dodajesz na stronie nagłówki, akapity, obrazy, linki i wiele innych elementów.</p><p>HTML nie jest językiem programowania — jest językiem znaczników.</p>",
+        points:["Znaczniki zapisujemy w nawiasach ostrych, np. <code>&lt;p&gt;</code>.","Większość znaczników ma otwarcie i zamknięcie.","Przeglądarka odczytuje HTML i wyświetla stronę."],
+        code:'<span class="tag">&lt;h1&gt;</span>Moja pierwsza strona<span class="tag">&lt;/h1&gt;</span>\\n<span class="tag">&lt;p&gt;</span>Uczę się HTML!<span class="tag">&lt;/p&gt;</span>',
+        task:"Wpisz kod, który wyświetli nagłówek „Witaj, świecie!” za pomocą znacznika h1.",
+        hint:"Użyj: <h1>Witaj, świecie!</h1>",
+        check:/<h1\s*>\s*Witaj, świecie!\s*<\/h1>/i
+      },
+      {
+        title:"Szkielet strony HTML",
+        intro:"Każda standardowa strona HTML ma podstawową strukturę, która informuje przeglądarkę, gdzie znajdują się ustawienia i treść.",
+        kicker:"Lekcja 02 • Struktura",
+        explanation:"<p>Dokument zaczyna się od <code>&lt;!DOCTYPE html&gt;</code>. Element <code>&lt;html&gt;</code> obejmuje całą stronę, <code>&lt;head&gt;</code> zawiera informacje o dokumencie, a <code>&lt;body&gt;</code> — widoczną treść.</p>",
+        points:["DOCTYPE określa standard HTML5.","W head ustawiamy m.in. tytuł i kodowanie.","To, co widzi użytkownik, umieszczamy w body."],
+        code:'<span class="tag">&lt;!DOCTYPE html&gt;</span>\\n<span class="tag">&lt;html&gt;</span>\\n  <span class="tag">&lt;head&gt;</span>\\n    <span class="tag">&lt;title&gt;</span>Moja strona<span class="tag">&lt;/title&gt;</span>\\n  <span class="tag">&lt;/head&gt;</span>\\n  <span class="tag">&lt;body&gt;</span>\\n    <span class="tag">&lt;h1&gt;</span>Cześć!<span class="tag">&lt;/h1&gt;</span>\\n  <span class="tag">&lt;/body&gt;</span>\\n<span class="tag">&lt;/html&gt;</span>',
+        task:"Napisz dokument zawierający znaczniki html, head, title i body. Tytuł strony ustaw na „Moja witryna”.",
+        hint:"Pamiętaj o <title>Moja witryna</title> wewnątrz head oraz o body.",
+        check:/<html[\s\S]*<head[\s\S]*<title\s*>\s*Moja witryna\s*<\/title>[\s\S]*<body[\s\S]*<\/html>/i
+      },
+      {
+        title:"Nagłówki i tekst",
+        intro:"Nagłówki porządkują treść, a akapity pozwalają wygodnie zapisywać tekst.",
+        kicker:"Lekcja 03 • Treść strony",
+        explanation:"<p>HTML oferuje sześć poziomów nagłówków: <code>&lt;h1&gt;</code> do <code>&lt;h6&gt;</code>. Najważniejszy jest h1. Zwykły akapit zapisujemy znacznikiem <code>&lt;p&gt;</code>.</p><p>Nie wybieraj nagłówka tylko ze względu na jego wielkość — służy on do określania struktury treści.</p>",
+        points:["h1 to główny nagłówek strony.","h2–h6 tworzą kolejne poziomy podziału.","p oznacza akapit."],
+        code:'<span class="tag">&lt;h1&gt;</span>O mnie<span class="tag">&lt;/h1&gt;</span>\\n<span class="tag">&lt;h2&gt;</span>Moje zainteresowania<span class="tag">&lt;/h2&gt;</span>\\n<span class="tag">&lt;p&gt;</span>Lubię tworzyć strony internetowe.<span class="tag">&lt;/p&gt;</span>',
+        task:"Utwórz nagłówek h1 z tekstem „Moje hobby” oraz akapit „Lubię HTML”.",
+        hint:"Potrzebujesz jednego znacznika h1 i jednego znacznika p.",
+        check:/<h1\s*>\s*Moje hobby\s*<\/h1>[\s\S]*<p\s*>\s*Lubię HTML\s*<\/p>/i
+      },
+      {
+        title:"Linki i obrazy",
+        intro:"Linki prowadzą do innych stron, a obrazy dodają stronie elementy graficzne.",
+        kicker:"Lekcja 04 • Multimedia",
+        explanation:"<p>Link tworzysz za pomocą <code>&lt;a&gt;</code> i atrybutu <code>href</code>. Obraz dodajesz znacznikiem <code>&lt;img&gt;</code>, podając adres pliku w <code>src</code> i opis w <code>alt</code>.</p>",
+        points:["href określa adres, do którego prowadzi link.","src wskazuje plik obrazu.","alt opisuje obraz, gdy nie można go wyświetlić."],
+        code:'<span class="tag">&lt;a</span> <span class="attr">href</span>=<span class="str">"https://example.com"</span><span class="tag">&gt;</span>Odwiedź stronę<span class="tag">&lt;/a&gt;</span>\\n<span class="tag">&lt;img</span> <span class="attr">src</span>=<span class="str">"obraz.jpg"</span> <span class="attr">alt</span>=<span class="str">"Opis obrazka"</span><span class="tag">&gt;</span>',
+        task:"Stwórz link prowadzący do https://example.com z tekstem „Kliknij tutaj”.",
+        hint:'Użyj znacznika <a href="https://example.com">Kliknij tutaj</a>.',
+        check:/<a\s+[^>]*href\s*=\s*["']https:\/\/example\.com["'][^>]*>\s*Kliknij tutaj\s*<\/a>/i
+      },
+      {
+        title:"Listy",
+        intro:"Listy pomagają prezentować kilka elementów w czytelnej, uporządkowanej formie.",
+        kicker:"Lekcja 05 • Porządkowanie",
+        explanation:"<p>Lista nieuporządkowana używa <code>&lt;ul&gt;</code>, a uporządkowana — <code>&lt;ol&gt;</code>. Każdy element listy zapisujemy wewnątrz znacznika <code>&lt;li&gt;</code>.</p>",
+        points:["ul tworzy listę punktowaną.","ol tworzy listę numerowaną.","li oznacza pojedynczy element listy."],
+        code:'<span class="tag">&lt;ul&gt;</span>\\n  <span class="tag">&lt;li&gt;</span>HTML<span class="tag">&lt;/li&gt;</span>\\n  <span class="tag">&lt;li&gt;</span>CSS<span class="tag">&lt;/li&gt;</span>\\n  <span class="tag">&lt;li&gt;</span>JavaScript<span class="tag">&lt;/li&gt;</span>\\n<span class="tag">&lt;/ul&gt;</span>',
+        task:"Zrób listę nieuporządkowaną z dwoma elementami: „Jabłko” i „Banan”.",
+        hint:"Użyj ul, a wewnątrz umieść dwa elementy li.",
+        check:/<ul\s*>[\s\S]*<li\s*>\s*Jabłko\s*<\/li>[\s\S]*<li\s*>\s*Banan\s*<\/li>[\s\S]*<\/ul>/i
+      },
+      {
+        title:"Twoja własna strona",
+        intro:"Czas połączyć poznane znaczniki i stworzyć prostą stronę o sobie.",
+        kicker:"Lekcja 06 • Projekt końcowy",
+        explanation:"<p>W projekcie wykorzystaj strukturę dokumentu, nagłówek, akapit, link i listę. Możesz dopisać własne informacje i zmienić tekst.</p><p>Wpisany kod możesz uruchomić w podglądzie poniżej.</p>",
+        points:["Zacznij od DOCTYPE i struktury html.","Dodaj tytuł oraz treść wewnątrz body.","Użyj przynajmniej jednego nagłówka, akapitu i listy."],
+        code:'<span class="tag">&lt;!DOCTYPE html&gt;</span>\\n<span class="tag">&lt;html&gt;</span>\\n<span class="tag">&lt;head&gt;</span><span class="tag">&lt;title&gt;</span>O mnie<span class="tag">&lt;/title&gt;</span><span class="tag">&lt;/head&gt;</span>\\n<span class="tag">&lt;body&gt;</span>\\n  <span class="tag">&lt;h1&gt;</span>Cześć, jestem Alex!<span class="tag">&lt;/h1&gt;</span>\\n  <span class="tag">&lt;p&gt;</span>Uczę się tworzyć strony.<span class="tag">&lt;/p&gt;</span>\\n<span class="tag">&lt;/body&gt;</span>\\n<span class="tag">&lt;/html&gt;</span>',
+        task:"Stwórz własną stronę. Dodaj h1 z tekstem „O mnie”, akapit o swoim hobby i listę z dwoma ulubionymi rzeczami.",
+        hint:"Połącz znaczniki h1, p, ul i li. Możesz też dodać pełny szkielet dokumentu.",
+        check:/<h1\s*>\s*O mnie\s*<\/h1>[\s\S]*<p[\s\S]*<\/p>[\s\S]*<ul[\s\S]*<li[\s\S]*<\/li>[\s\S]*<li[\s\S]*<\/li>[\s\S]*<\/ul>/i
+      },
+      {
+        title:"Tabele",
+        intro:"Tabela pozwala uporządkować dane w wierszach i kolumnach.",
+        kicker:"Lekcja 07 • Dane tabelaryczne",
+        explanation:"<p>Tabelę tworzymy znacznikiem <code>&lt;table&gt;</code>. Wiersz oznaczamy przez <code>&lt;tr&gt;</code>, nagłówki kolumn przez <code>&lt;th&gt;</code>, a zwykłe komórki przez <code>&lt;td&gt;</code>.</p>",
+        points:["table tworzy tabelę.","tr oznacza jeden wiersz.","th opisuje nagłówek, a td zawartość komórki."],
+        code:'<span class="tag">&lt;table&gt;</span>\\n  <span class="tag">&lt;tr&gt;</span><span class="tag">&lt;th&gt;</span>Produkt<span class="tag">&lt;/th&gt;</span><span class="tag">&lt;th&gt;</span>Cena<span class="tag">&lt;/th&gt;</span><span class="tag">&lt;/tr&gt;</span>\\n  <span class="tag">&lt;tr&gt;</span><span class="tag">&lt;td&gt;</span>Kurs<span class="tag">&lt;/td&gt;</span><span class="tag">&lt;td&gt;</span>100 zł<span class="tag">&lt;/td&gt;</span><span class="tag">&lt;/tr&gt;</span>\\n<span class="tag">&lt;/table&gt;</span>',
+        task:"Stwórz tabelę z jednym wierszem nagłówka zawierającym „Imię” i „Miasto”.",
+        hint:"Użyj table, tr oraz dwóch znaczników th.",
+        check:/<table[\s\S]*<tr[\s\S]*<th\s*>\s*Imię\s*<\/th>[\s\S]*<th\s*>\s*Miasto\s*<\/th>[\s\S]*<\/tr>[\s\S]*<\/table>/i
+      },
+      {
+        title:"Formularze",
+        intro:"Formularze umożliwiają zbieranie danych od użytkownika.",
+        kicker:"Lekcja 08 • Interakcja",
+        explanation:"<p>Znacznik <code>&lt;form&gt;</code> grupuje pola formularza. Pole tekstowe tworzymy przez <code>&lt;input&gt;</code>, a podpis pola dodajemy przez <code>&lt;label&gt;</code>.</p>",
+        points:["type=text tworzy krótkie pole tekstowe.","label opisuje dane pole.","button lub input submit wysyła formularz."],
+        code:'<span class="tag">&lt;form&gt;</span>\\n  <span class="tag">&lt;label</span> <span class="attr">for</span>=<span class="str">"email"</span><span class="tag">&gt;</span>E-mail<span class="tag">&lt;/label&gt;</span>\\n  <span class="tag">&lt;input</span> <span class="attr">id</span>=<span class="str">"email"</span> <span class="attr">type</span>=<span class="str">"email"</span><span class="tag">&gt;</span>\\n<span class="tag">&lt;/form&gt;</span>',
+        task:"Dodaj formularz z polem tekstowym o nazwie „name”.",
+        hint:"Użyj <input type=\"text\" name=\"name\">.",
+        check:/<form[\s\S]*<input[^>]*type\s*=\s*["']text["'][^>]*name\s*=\s*["']name["'][^>]*>/i
+      },
+      {
+        title:"Semantyczne HTML",
+        intro:"Znaczniki semantyczne opisują rolę części strony.",
+        kicker:"Lekcja 09 • Dostępność",
+        explanation:"<p><code>&lt;header&gt;</code>, <code>&lt;main&gt;</code>, <code>&lt;section&gt;</code>, <code>&lt;article&gt;</code>, <code>&lt;aside&gt;</code> i <code>&lt;footer&gt;</code> poprawiają czytelność kodu i pomagają przeglądarkom oraz czytnikom ekranu.</p>",
+        points:["header zwykle zawiera nagłówek strony.","main oznacza główną treść.","footer znajduje się na końcu strony lub sekcji."],
+        code:'<span class="tag">&lt;header&gt;</span>Logo i menu<span class="tag">&lt;/header&gt;</span>\\n<span class="tag">&lt;main&gt;</span>\\n  <span class="tag">&lt;article&gt;</span>Treść artykułu<span class="tag">&lt;/article&gt;</span>\\n<span class="tag">&lt;/main&gt;</span>\\n<span class="tag">&lt;footer&gt;</span>Stopka<span class="tag">&lt;/footer&gt;</span>',
+        task:"Dodaj znaczniki header, main i footer we właściwej kolejności.",
+        hint:"Każdy blok powinien mieć znaczniki otwierające i zamykające.",
+        check:/<header[\s\S]*<\/header>[\s\S]*<main[\s\S]*<\/main>[\s\S]*<footer[\s\S]*<\/footer>/i
+      },
+      {
+        title:"div i span",
+        intro:"Elementy ogólne pozwalają grupować treść i stylować jej części.",
+        kicker:"Lekcja 10 • Kontenery",
+        explanation:"<p><code>&lt;div&gt;</code> jest kontenerem blokowym. <code>&lt;span&gt;</code> jest elementem liniowym i dobrze nadaje się do wyróżnienia fragmentu tekstu.</p>",
+        points:["div grupuje większe części strony.","span grupuje fragment tekstu w linii.","Ważniejsze znaczniki semantyczne wybieraj, gdy pasują do treści."],
+        code:'<span class="tag">&lt;div</span> <span class="attr">class</span>=<span class="str">"karta"</span><span class="tag">&gt;</span>\\n  <span class="tag">&lt;p&gt;</span>Witaj, <span class="tag">&lt;span&gt;</span>użytkowniku<span class="tag">&lt;/span&gt;</span>!<span class="tag">&lt;/p&gt;</span>\\n<span class="tag">&lt;/div&gt;</span>',
+        task:"Stwórz element div z klasą „karta” i umieść w nim span z tekstem „HTML”.",
+        hint:"Zacznij od <div class=\"karta\"> i dodaj <span>HTML</span>.",
+        check:/<div[^>]*class\s*=\s*["']karta["'][^>]*>[\s\S]*<span[^>]*>\s*HTML\s*<\/span>[\s\S]*<\/div>/i
+      },
+      {
+        title:"Pierwszy CSS w HTML",
+        intro:"CSS może zostać wpięty bezpośrednio do dokumentu i zmieniać wygląd elementów.",
+        kicker:"Lekcja 11 • Stylowanie",
+        explanation:"<p>Style dodajesz wewnątrz <code>&lt;style&gt;</code> w sekcji <code>&lt;head&gt;</code>. Selektor <code>h1</code> odnosi się do wszystkich nagłówków h1.</p>",
+        points:["CSS działa przez selektory i deklaracje.","Deklaracja składa się z właściwości i wartości.","Kolor tekstu ustala właściwość color."],
+        code:'<span class="tag">&lt;style&gt;</span>\\n  h1 { color: blue; text-align: center; }\\n<span class="tag">&lt;/style&gt;</span>',
+        task:"Dodaj wewnątrz style regułę h1 ustawiającą niebieski kolor tekstu.",
+        hint:"Napisz h1 { color: blue; }.",
+        check:/<style[\s\S]*h1\s*\{[^}]*color\s*:\s*(blue|#0000ff|rgb\(\s*0\s*,\s*0\s*,\s*255\s*\))\s*;?[^}]*\}[\s\S]*<\/style>/i
+      },
+      {
+        title:"Projekt finalny",
+        intro:"Połącz HTML i CSS, tworząc kompletną, małą stronę.",
+        kicker:"Lekcja 12 • Aplikacja własna",
+        explanation:"<p>W ostatnim zadaniu wykorzystaj pełny szkielet strony. Dodaj nagłówek, akapit, listę i własny wygląd w sekcji style.</p>",
+        points:["Dodaj doctype oraz znaczniki html i body.","Utwórz poprawny nagłówek i treść.","Nadaj stronie czytelny wygląd używając CSS."],
+        code:'<span class="tag">&lt;!DOCTYPE html&gt;</span>\\n<span class="tag">&lt;html</span> <span class="attr">lang</span>=<span class="str">"pl"</span><span class="tag">&gt;</span>\\n<span class="tag">&lt;head&gt;</span><span class="tag">&lt;title&gt;</span>Mój projekt<span class="tag">&lt;/title&gt;</span><span class="tag">&lt;/head&gt;</span>\\n<span class="tag">&lt;body&gt;</span><span class="tag">&lt;h1&gt;</span>Witaj!<span class="tag">&lt;/h1&gt;</span><span class="tag">&lt;/body&gt;</span>\\n<span class="tag">&lt;/html&gt;</span>',
+        task:"Stwórz stronę zawierającą h1, p, ul z co najmniej jednym li oraz element style.",
+        hint:"Możesz zacząć od pełnego szkieletu dokumentu i umieścić wszystkie elementy w body.",
+        check:/<h1[\s\S]*<\/h1>[\s\S]*<p[\s\S]*<\/p>[\s\S]*<ul[\s\S]*<li[\s\S]*<\/li>[\s\S]*<\/ul>[\s\S]*<style[\s\S]*<\/style>/i
+      }
+    ];
+
+    let current = 0;
+    const completed = new Set(JSON.parse(localStorage.getItem("tornadocode-html-done") || "[]"));
+    const nav = document.getElementById("lesson-nav");
+    const answer = document.getElementById("answer");
+    const feedback = document.getElementById("feedback");
+
+    function updateProgress() {
+      const count = completed.size;
+      document.getElementById("progress-text").textContent = count + " / " + lessons.length;
+      document.getElementById("progress-fill").style.width = (count / lessons.length * 100) + "%";
+      [...nav.querySelectorAll("button")].forEach((button, index) => {
+        button.classList.toggle("done", completed.has(index));
+        const number = button.querySelector(".lesson-number");
+        number.textContent = completed.has(index) ? "✓" : String(index + 1).padStart(2, "0");
+      });
+      localStorage.setItem("tornadocode-html-done", JSON.stringify([...completed]));
+    }
+
+    function showLesson(index) {
+      current = index;
+      const lesson = lessons[index];
+      document.getElementById("lesson-title").textContent = lesson.title;
+      document.getElementById("lesson-intro").textContent = lesson.intro;
+      document.getElementById("lesson-kicker").textContent = lesson.kicker;
+      document.getElementById("lesson-explanation").innerHTML = lesson.explanation;
+      document.getElementById("lesson-points").innerHTML = lesson.points.map(item => "<li>" + item + "</li>").join("");
+      document.getElementById("lesson-code").innerHTML = lesson.code;
+      document.getElementById("task-description").textContent = lesson.task;
+      document.getElementById("task-title").textContent = index === lessons.length - 1 ? "Projekt końcowy" : "Twoje zadanie";
+      answer.value = "";
+      feedback.textContent = "";
+      feedback.className = "feedback";
+      document.getElementById("preview-box").hidden = true;
+      document.getElementById("prev-btn").disabled = index === 0;
+      document.getElementById("next-btn").textContent = index === lessons.length - 1 ? "Ukończ kurs ✓" : "Ukończ i dalej →";
+      [...nav.querySelectorAll("button")].forEach((button, i) => button.classList.toggle("active", i === index));
+      updateProgress();
+    }
+
+    nav.addEventListener("click", event => {
+      const button = event.target.closest("button[data-lesson]");
+      if (button) showLesson(Number(button.dataset.lesson));
+    });
+
+    document.getElementById("check-btn").addEventListener("click", () => {
+      if (lessons[current].check.test(answer.value)) {
+        feedback.textContent = "Świetnie! Zadanie wykonane poprawnie. Możesz przejść dalej.";
+        feedback.className = "feedback good";
+        completed.add(current);
+        updateProgress();
+      } else {
+        feedback.textContent = "Jeszcze nie teraz. Sprawdź, czy używasz właściwych znaczników i tekstu z polecenia.";
+        feedback.className = "feedback bad";
+      }
+    });
+
+    document.getElementById("show-btn").addEventListener("click", () => {
+      feedback.textContent = "Podpowiedź: " + lessons[current].hint;
+      feedback.className = "feedback";
+    });
+
+    document.getElementById("preview-btn").addEventListener("click", () => {
+      const box = document.getElementById("preview-box");
+      box.hidden = false;
+      document.getElementById("preview-frame").srcdoc = answer.value;
+    });
+
+    document.getElementById("prev-btn").addEventListener("click", () => {
+      if (current > 0) showLesson(current - 1);
+    });
+
+    document.getElementById("next-btn").addEventListener("click", () => {
+      completed.add(current);
+      updateProgress();
+      if (current < lessons.length - 1) {
+        showLesson(current + 1);
+      } else {
+        feedback.textContent = "Gratulacje! Ukończyłeś wszystkie lekcje kursu HTML.";
+        feedback.className = "feedback good";
+      }
+    });
+
+    showLesson(0);
+  </script>
+<script src="./discord-auth-backend/auth-config.js?v=20261205"></script>
+<script src="./site-maintenance.js?v=20261206" defer></script>
+<script src="./discord-auth-backend/auth-widget.js?v=20261205-discord-oauth-v2" defer></script>
+</body>
+</html>
