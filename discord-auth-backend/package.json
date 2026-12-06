@@ -2,7 +2,7 @@
   "name": "tornadomc-discord-auth",
   "version": "1.1.0",
   "private": true,
-  "description": "TornadoMC account and Discord authentication API using Neon PostgreSQL",
+  "description": "TornadoMC",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
@@ -19,6 +19,7 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.1.0",
     "helmet": "^8.1.0",
-    "pg": "^8.16.3"
+    "pg": "^8.16.3",
+    "multer": "^2.0.2"
   }
 }
