@@ -44,6 +44,13 @@
     .message-head{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;margin-bottom:7px;color:#8eb3c5;font-size:10px;font-weight:800}
     .reply-form{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:14px}.reply-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
     .empty-detail{min-height:300px;display:grid;align-content:center;justify-items:center;text-align:center;padding:28px;color:var(--muted)}
+    .attachment-controls{display:grid;gap:6px;margin-top:4px}
+    .attachment-controls input{padding:9px;background:#081722}
+    .attachment-note{color:var(--muted);font-size:11px;margin:0}
+    .attachments{display:flex;flex-wrap:wrap;gap:9px;margin-top:10px}
+    .attachment-image{display:block;max-width:min(280px,100%);max-height:220px;border:1px solid var(--line);border-radius:9px;object-fit:contain;background:#06101a}
+    .attachment-file{display:inline-flex;align-items:center;gap:7px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#081722;color:var(--cyan);font-size:12px;overflow-wrap:anywhere;cursor:pointer}
+    .attachment-expired{color:var(--muted);font-size:11px;padding:7px 9px;border:1px dashed var(--line);border-radius:8px}
     #staff-status{min-height:24px;margin:14px 0 0;color:var(--muted)}#staff-status[data-type=success]{color:var(--green)}#staff-status[data-type=error]{color:var(--red)}
     [hidden]{display:none!important}
     @media(max-width:850px){header{align-items:flex-start;flex-direction:column}.ticket-layout{grid-template-columns:1fr}.ticket-list{max-height:360px}.toolbar{grid-template-columns:1fr 1fr}.toolbar input{grid-column:1/-1}}
@@ -91,7 +98,12 @@
         <div id="ticket-messages" class="messages" aria-live="polite"></div>
         <form id="ticket-reply-form" class="reply-form">
           <label for="ticket-reply-message">Odpowiedź dla użytkownika</label>
-          <textarea id="ticket-reply-message" rows="4" maxlength="5000" required placeholder="Napisz odpowiedź…"></textarea>
+          <textarea id="ticket-reply-message" rows="4" maxlength="5000" placeholder="Napisz odpowiedź…"></textarea>
+          <div class="attachment-controls">
+            <label for="ticket-reply-files">Załączniki do odpowiedzi</label>
+            <input id="ticket-reply-files" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.zip,image/png,image/jpeg,image/webp,application/pdf,text/plain,application/zip">
+            <p class="attachment-note">Maksymalnie 5 plików po 5 MB. Obrazy zostaną automatycznie usunięte 3 dni po odpowiedzi obsługi.</p>
+          </div>
           <div class="reply-actions"><span class="small">Odpowiedź zostanie zapisana w historii zgłoszenia.</span><button id="ticket-reply-submit" class="button primary" type="submit">Wyślij odpowiedź</button></div>
         </form>
       </article>
@@ -103,6 +115,6 @@
 <script src="./discord-auth-backend/auth-config.js?v=20261206-tornadomc-config"></script>
 <script src="./site-maintenance.js?v=20261206-tornadomc-ids" defer></script>
 <script src="./discord-auth-backend/auth-widget.js?v=20261206-tornadomc-branding" defer></script>
-<script src="./ticket-staff.js?v=20261205-discord-names-v3" defer></script>
+<script src="./ticket-staff.js?v=20261206-attachments-v1" defer></script>
 </body>
 </html>
