@@ -101,7 +101,7 @@
 
     .stats {
       display: grid;
-      grid-template-columns: repeat(4,minmax(0,1fr));
+      grid-template-columns: repeat(3,minmax(0,1fr));
       gap: 14px;
     }
 
@@ -398,7 +398,7 @@
   <div class="eyebrow">Zarządzanie platformą</div>
   <h1 id="admin-page-title">Panel administratora</h1>
   <p class="lead" id="admin-page-description">
-    Zarządzaj kontami, dostępem Premium i zgłoszeniami użytkowników.
+    Zarządzaj kontami i zgłoszeniami użytkowników.
   </p>
 
   <section id="admin-gate" class="panel gate">
@@ -420,10 +420,6 @@
       <div class="stat">
         <div class="stat-label">Wszystkie konta</div>
         <div class="stat-value" id="stat-users">—</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Aktywne Premium</div>
-        <div class="stat-value" id="stat-premium">—</div>
       </div>
       <div class="stat">
         <div class="stat-label">Połączone Discordy</div>
@@ -458,13 +454,12 @@
             <tr>
               <th>E-mail</th>
               <th>Nazwa użytkownika</th>
-              <th>Premium</th>
               <th>Utworzono</th>
               <th>Akcja</th>
             </tr>
           </thead>
           <tbody id="user-rows">
-            <tr><td class="empty-cell" colspan="5">Ładowanie…</td></tr>
+            <tr><td class="empty-cell" colspan="4">Ładowanie…</td></tr>
           </tbody>
         </table>
       </div>
