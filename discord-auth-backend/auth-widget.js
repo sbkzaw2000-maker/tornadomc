@@ -829,7 +829,7 @@
 
     <div class="tc-card">
       <div class="tc-row" id="tc-auth-main">
-        <span id="tc-auth-status">Sprawdzam konto…</span>
+        <span id="tc-auth-status">Łączę z systemem...</span>
       </div>
       <div id="tc-auth-form-area" hidden></div>
       <p class="tc-muted" id="tc-auth-message"></p>
