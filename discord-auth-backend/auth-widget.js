@@ -11,17 +11,17 @@
 (function () {
   'use strict';
 
-  window.TORNADOCODE_AUTH_API =
+  window.tornadomc_AUTH_API =
     window.TORNADOMC_AUTH_API ||
-    window.TORNADOCODE_AUTH_API ||
+    window.tornadomc_AUTH_API ||
     "https://tornadomc.onrender.com";
   
   if (window.__TORNADOMC_FULL_WIDGET_LOADER__) return;
   window.__TORNADOMC_FULL_WIDGET_LOADER__ = true;
 
   const WIDGET_URLS = [
-    'https://raw.githubusercontent.com/sbkzaw2000-maker/Tornadocode/e340ba8a857ff79c268e3a481f3f658860ff0e31/discord-auth-backend/auth-widget.js',
-    'https://cdn.jsdelivr.net/gh/sbkzaw2000-maker/Tornadocode@e340ba8a857ff79c268e3a481f3f658860ff0e31/discord-auth-backend/auth-widget.js'
+    'https://raw.githubusercontent.com/sbkzaw2000-maker/tornadomc/e340ba8a857ff79c268e3a481f3f658860ff0e31/discord-auth-backend/auth-widget.js',
+    'https://cdn.jsdelivr.net/gh/sbkzaw2000-maker/tornadomc@e340ba8a857ff79c268e3a481f3f658860ff0e31/discord-auth-backend/auth-widget.js'
   ];
 
   const minecraftIntegration = String.raw`
@@ -31,8 +31,8 @@
   if (window.__TORNADOMC_MINECRAFT_PROFILE__) return;
   window.__TORNADOMC_MINECRAFT_PROFILE__ = true;
 
-  const apiBase = String(window.TORNADOCODE_AUTH_API || '').replace(/\/$/, '');
-  const modalId = 'tornadocode-account-modal';
+  const apiBase = String(window.tornadomc_AUTH_API || '').replace(/\/$/, '');
+  const modalId = 'tornadomc-account-modal';
 
   function installMinecraftSection() {
     const modal = document.getElementById(modalId);
@@ -164,7 +164,7 @@
         const response = await fetch(url, { method: 'GET', mode: 'cors', cache: 'force-cache' });
         if (!response.ok) throw new Error('HTTP ' + response.status);
         const source = await response.text();
-        if (source.length < 20000 || !source.includes('tornadocode-auth-widget')) {
+        if (source.length < 20000 || !source.includes('tornadomc-auth-widget')) {
           throw new Error('Pobrany plik nie zawiera pełnego widgetu.');
         }
         return source;
