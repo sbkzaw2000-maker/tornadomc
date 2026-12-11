@@ -1,22 +1,44 @@
+/*
+ * TornadoMC - pełny widget logowania/profilu + łączenie konta Minecraft.
+ * Wklej CAŁĄ zawartość tego pliku do:
+ * discord-auth-backend/auth-widget.js
+ *
+ * Wersja przywraca pełny widget z przypiętego commita i dopiero potem
+ * dodaje sekcję Minecraft. Pobieranie odbywa się przez fetch(), a nie przez
+ * <script src="raw.githubusercontent.com">, który może zostać zablokowany
+ * przez przeglądarkę z powodu typu MIME odpowiedzi GitHub Raw.
+ */
 (function () {
   'use strict';
 
-  // Przywraca pełny widget logowania/profilu z ostatniej kompletnej wersji
-  // i dodaje pole łączenia konta Minecraft wewnątrz okna „Moje konto”.
-  if (window.__TORNADOMC_MINECRAFT_WIDGET_LOADER__) return;
-  window.__TORNADOMC_MINECRAFT_WIDGET_LOADER__ = true;
+  if (window.__TORNADOMC_FULL_WIDGET_LOADER__) return;
+  window.__TORNADOMC_FULL_WIDGET_LOADER__ = true;
 
-  const ORIGINAL_WIDGET_URL = 'https://raw.githubusercontent.com/sbkzaw2000-maker/Tornadocode/e340ba8a857ff79c268e3a481f3f658860ff0e31/discord-auth-backend/auth-widget.js';
+  const WIDGET_URLS = [
+    'https://raw.githubusercontent.com/sbkzaw2000-maker/Tornadocode/e340ba8a857ff79c268e3a481f3f658860ff0e31/discord-auth-backend/auth-widget.js',
+    'https://cdn.jsdelivr.net/gh/sbkzaw2000-maker/Tornadocode@e340ba8a857ff79c268e3a481f3f658860ff0e31/discord-auth-backend/auth-widget.js'
+  ];
+
+  const minecraftIntegration = String.raw`
+(function () {
+  'use strict';
+
+  if (window.__TORNADOMC_MINECRAFT_PROFILE__) return;
+  window.__TORNADOMC_MINECRAFT_PROFILE__ = true;
+
   const apiBase = String(window.TORNADOCODE_AUTH_API || '').replace(/\/$/, '');
+  const modalId = 'tornadocode-account-modal';
 
-  function createMinecraftSection(modal) {
-    if (!modal || modal.querySelector('#tc-account-minecraft-section')) return;
+  function installMinecraftSection() {
+    const modal = document.getElementById(modalId);
+    const card = modal && modal.querySelector('.tc-account-pro-card');
+    if (!card || card.querySelector('#tc-account-minecraft-section')) return;
 
     const section = document.createElement('section');
     section.id = 'tc-account-minecraft-section';
     section.className = 'tc-account-section';
     section.setAttribute('aria-label', 'Połączenie konta Minecraft');
-    section.innerHTML = `
+    section.innerHTML = \`
       <style>
         #tc-account-minecraft-section .tc-mc-status { margin: 8px 0 12px; color: #91a9ba; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
         #tc-account-minecraft-section .tc-mc-form { display: grid; gap: 10px; }
@@ -31,13 +53,9 @@
         <input class="tc-mc-input" id="tc-mc-code" name="code" type="text" maxlength="14" autocomplete="one-time-code" placeholder="TM-ABCDE-FGHIJ" required>
         <button class="tc-mc-submit" id="tc-mc-submit" type="submit">Połącz konto Minecraft</button>
       </form>
-    `;
+    \`;
 
-    const infoSection = modal.querySelector('.tc-account-section');
-    const accessSection = modal.querySelector('.tc-account-access-section');
-    if (infoSection) infoSection.insertAdjacentElement('afterend', section);
-    else if (accessSection) accessSection.insertAdjacentElement('beforebegin', section);
-    else modal.querySelector('.tc-account-pro-card')?.appendChild(section);
+    card.appendChild(section);
 
     const status = section.querySelector('#tc-mc-status');
     const form = section.querySelector('#tc-mc-form');
@@ -50,7 +68,7 @@
     }
 
     async function getSession() {
-      if (!apiBase) throw new Error('Brak konfiguracji API strony.');
+      if (!apiBase) throw new Error('Brak konfiguracji API strony. Sprawdź auth-config.js.');
       const response = await fetch(apiBase + '/api/auth/session', {
         method: 'GET',
         credentials: 'include',
@@ -121,22 +139,52 @@
     });
   }
 
-  function watchForAccountModal() {
-    if (!document.body || window.__TORNADOMC_MINECRAFT_MODAL_OBSERVER__) return;
-    const attach = () => {
-      const modal = document.getElementById('tornadocode-account-modal');
-      if (modal) createMinecraftSection(modal);
-    };
-    const observer = new MutationObserver(attach);
+  function startObserver() {
+    if (!document.body || window.__TORNADOMC_MINECRAFT_OBSERVER__) return;
+    const observer = new MutationObserver(installMinecraftSection);
     observer.observe(document.body, { childList: true, subtree: true });
-    window.__TORNADOMC_MINECRAFT_MODAL_OBSERVER__ = observer;
-    attach();
+    window.__TORNADOMC_MINECRAFT_OBSERVER__ = observer;
+    installMinecraftSection();
   }
 
-  const originalWidget = document.createElement('script');
-  originalWidget.src = ORIGINAL_WIDGET_URL;
-  originalWidget.async = false;
-  originalWidget.onload = watchForAccountModal;
-  originalWidget.onerror = () => console.error('TornadoMC: nie udało się załadować podstawowego widgetu konta z GitHub.');
-  document.head.appendChild(originalWidget);
+  if (document.body) startObserver();
+  else document.addEventListener('DOMContentLoaded', startObserver, { once: true });
+})();
+`.replaceAll('\\`', '`');
+
+  async function fetchWidgetSource() {
+    let lastError = null;
+    for (const url of WIDGET_URLS) {
+      try {
+        const response = await fetch(url, { method: 'GET', mode: 'cors', cache: 'force-cache' });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const source = await response.text();
+        if (source.length < 20000 || !source.includes('tornadocode-auth-widget')) {
+          throw new Error('Pobrany plik nie zawiera pełnego widgetu.');
+        }
+        return source;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError || new Error('Nie udało się pobrać pełnego widgetu.');
+  }
+
+  async function start() {
+    try {
+      const source = await fetchWidgetSource();
+      const script = document.createElement('script');
+      script.id = 'tornadomc-full-account-widget-runtime';
+      script.textContent = source + '\n;\n' + minecraftIntegration;
+      (document.head || document.documentElement).appendChild(script);
+      script.remove();
+    } catch (error) {
+      console.error('TornadoMC: nie udało się uruchomić widgetu konta.', error);
+      window.dispatchEvent(new CustomEvent('tornadomc-widget-error', {
+        detail: { message: error instanceof Error ? error.message : String(error) }
+      }));
+    }
+  }
+
+  start();
 })();
