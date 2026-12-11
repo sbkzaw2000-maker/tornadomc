@@ -11,6 +11,11 @@
 (function () {
   'use strict';
 
+  window.TORNADOCODE_AUTH_API =
+    window.TORNADOMC_AUTH_API ||
+    window.TORNADOCODE_AUTH_API ||
+    "https://tornadomc.onrender.com";
+  
   if (window.__TORNADOMC_FULL_WIDGET_LOADER__) return;
   window.__TORNADOMC_FULL_WIDGET_LOADER__ = true;
 
