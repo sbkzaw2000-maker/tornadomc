@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="pl" data-maintenance-exempt="true">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#06101a">
+  <title>Panel obsługi ticketów — TornadoMC</title>
+  <style>
+    :root{--ink:#edf7ff;--muted:#99afc0;--cyan:#54d5ff;--blue:#4d7cff;--bg:#06101a;--panel:#0b1925;--line:#1d3545;--green:#73dfa1;--red:#ff9292;--yellow:#ffd166}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:radial-gradient(circle at 85% 0,#123451 0,transparent 25%),var(--bg);color:var(--ink);font:14px/1.55 Inter,Segoe UI,Arial,sans-serif}
+    a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+    header{min-height:72px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px max(22px,calc((100vw - 1200px)/2))}
+    .brand{font-size:21px;font-weight:800;color:var(--ink)}.brand span{color:var(--cyan)}
+    header nav{display:flex;gap:20px;align-items:center}
+    main{max-width:1200px;margin:auto;padding:38px 22px 70px}
+    .eyebrow{color:var(--cyan);font-size:11px;font-weight:800;letter-spacing:2.5px;text-transform:uppercase}
+    h1{font-size:clamp(30px,5vw,44px);line-height:1.1;margin:8px 0}
+    h2{font-size:19px;margin:0 0 8px}h3{margin:0;font-size:18px;overflow-wrap:anywhere}
+    .lead{color:var(--muted);margin:0 0 26px;max-width:760px}
+    .panel{border:1px solid var(--line);border-radius:14px;background:linear-gradient(145deg,#0d202d,#091620);padding:21px;margin-top:18px;box-shadow:0 18px 55px #0002}
+    .gate{max-width:620px;margin:38px auto;text-align:center;padding:30px}.gate p{color:var(--muted)}
+    .button{border:1px solid #496171;border-radius:8px;background:#102b3c;color:#fff;padding:10px 14px;font:inherit;font-weight:700;cursor:pointer}
+    .button:hover{border-color:var(--cyan);background:#16425b}.button:disabled{opacity:.55;cursor:wait}
+    .primary{border-color:transparent;background:linear-gradient(135deg,var(--cyan),var(--blue));color:#06101a}
+    .danger{border-color:#a64b58;background:#3a1820}
+    input,select,textarea{width:100%;min-width:0;border:1px solid #456274;border-radius:8px;background:#07131c;color:#fff;padding:10px 12px;font:inherit}
+    input::placeholder,textarea::placeholder{color:#71899a}
+    .toolbar{display:grid;grid-template-columns:minmax(180px,1fr) 190px auto;gap:10px;margin-bottom:16px}
+    .ticket-layout{display:grid;grid-template-columns:minmax(280px,.8fr) minmax(0,1.4fr);gap:14px;align-items:start}
+    .ticket-list-wrap,.ticket-conversation,.empty-detail{min-width:0;border:1px solid var(--line);border-radius:10px;background:#081722;overflow:hidden}
+    .list-heading{padding:12px 14px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:1px}
+    .ticket-list{max-height:680px;overflow:auto}
+    .ticket-item{display:block;width:100%;padding:14px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);text-align:left;cursor:pointer}
+    .ticket-item:hover,.ticket-item.selected{background:#102b3c}.ticket-item:last-child{border-bottom:0}
+    .ticket-item-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.ticket-item strong{display:block;overflow-wrap:anywhere}
+    .ticket-item small{display:block;margin-top:5px;color:var(--muted);overflow-wrap:anywhere}
+    .pill{display:inline-flex;align-items:center;border-radius:999px;padding:3px 8px;background:#17364a;color:#a9dff0;font-size:10px;font-weight:800;white-space:nowrap}
+    .pill.waiting{background:#493416;color:#ffd98a}.pill.closed{background:#26333b;color:#a4b4bf}
+    .ticket-conversation{padding:16px}.conversation-head{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;padding-bottom:13px;border-bottom:1px solid var(--line)}
+    .small{font-size:12px;color:var(--muted)}.messages{display:grid;gap:10px;max-height:440px;overflow:auto;padding:16px 2px}
+    .message{max-width:92%;padding:12px 14px;border:1px solid #234457;border-radius:12px;background:#102535;overflow-wrap:anywhere;white-space:pre-wrap}
+    .message.staff{justify-self:end;border-color:#315d7a;background:#12364c}.message.user{justify-self:start}
+    .message-head{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;margin-bottom:7px;color:#8eb3c5;font-size:10px;font-weight:800}
+    .reply-form{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:14px}.reply-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+    .empty-detail{min-height:300px;display:grid;align-content:center;justify-items:center;text-align:center;padding:28px;color:var(--muted)}
+    .attachment-controls{display:grid;gap:6px;margin-top:4px}
+    .attachment-controls input{padding:9px;background:#081722}
+    .attachment-note{color:var(--muted);font-size:11px;margin:0}
+    .attachments{display:flex;flex-wrap:wrap;gap:9px;margin-top:10px}
+    .attachment-image{display:block;max-width:min(280px,100%);max-height:220px;border:1px solid var(--line);border-radius:9px;object-fit:contain;background:#06101a}
+    .attachment-file{display:inline-flex;align-items:center;gap:7px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#081722;color:var(--cyan);font-size:12px;overflow-wrap:anywhere;cursor:pointer}
+    .attachment-expired{color:var(--muted);font-size:11px;padding:7px 9px;border:1px dashed var(--line);border-radius:8px}
+    #staff-status{min-height:24px;margin:14px 0 0;color:var(--muted)}#staff-status[data-type=success]{color:var(--green)}#staff-status[data-type=error]{color:var(--red)}
+    [hidden]{display:none!important}
+    @media(max-width:850px){header{align-items:flex-start;flex-direction:column}.ticket-layout{grid-template-columns:1fr}.ticket-list{max-height:360px}.toolbar{grid-template-columns:1fr 1fr}.toolbar input{grid-column:1/-1}}
+    @media(max-width:480px){main{padding:26px 14px 50px}.panel{padding:14px}.toolbar{grid-template-columns:1fr}.toolbar input{grid-column:auto}.ticket-item-top{flex-direction:column}.message{max-width:100%}}
+  </style>
+</head>
+<body>
+<header>
+  <a class="brand" href="home.html">tornado<span>mc</span></a>
+  <nav><a href="home.html">Strona główna</a><a href="tickets.html">Moje tickety</a></nav>
+</header>
+<main>
+  <div class="eyebrow">TornadoMC / obsługa zgłoszeń</div>
+  <h1>Panel obsługi ticketów</h1>
+  <p class="lead">Panel przeznaczony wyłącznie dla osób z rolą Discord <strong>VIEV_TICKETS</strong> oraz administratorów. Umożliwia przeglądanie zgłoszeń, odpowiadanie i zmianę statusu.</p>
+
+  <section id="staff-gate" class="panel gate">
+    <h2>Weryfikacja dostępu</h2>
+    <p id="staff-gate-message">Sprawdzam konto i role Discord…</p>
+    <button id="staff-refresh" class="button primary" type="button">Sprawdź ponownie</button>
+    <p class="small">Wymagane jest zalogowane konto TornadoMC połączone z Discordem oraz rola VIEV_TICKETS lub ADMIN_ROLE_ID.</p>
+  </section>
+
+  <section id="staff-app" class="panel" hidden>
+    <div class="toolbar">
+      <input id="ticket-search" type="search" placeholder="Szukaj tematu lub e-maila">
+      <select id="ticket-filter" aria-label="Filtr ticketów">
+        <option value="needs-reply">Wymagają odpowiedzi</option>
+        <option value="open">Otwarte</option>
+        <option value="closed">Zamknięte</option>
+        <option value="all">Wszystkie</option>
+      </select>
+      <button id="ticket-reload" class="button" type="button">Odśwież</button>
+    </div>
+    <div class="ticket-layout">
+      <div class="ticket-list-wrap">
+        <div class="list-heading">Lista zgłoszeń</div>
+        <div id="ticket-list" class="ticket-list" aria-live="polite"><p class="empty-detail">Ładowanie ticketów…</p></div>
+      </div>
+      <article id="ticket-conversation" class="ticket-conversation" hidden>
+        <div class="conversation-head">
+          <div><div class="eyebrow">Rozmowa</div><h3 id="ticket-detail-subject">Ticket</h3><p id="ticket-detail-meta" class="small"></p></div>
+          <button id="ticket-status-button" class="button danger" type="button">Zamknij ticket</button>
+        </div>
+        <div id="ticket-messages" class="messages" aria-live="polite"></div>
+        <form id="ticket-reply-form" class="reply-form">
+          <label for="ticket-reply-message">Odpowiedź dla użytkownika</label>
+          <textarea id="ticket-reply-message" rows="4" maxlength="5000" placeholder="Napisz odpowiedź…"></textarea>
+          <div class="attachment-controls">
+            <label for="ticket-reply-files">Załączniki do odpowiedzi</label>
+            <input id="ticket-reply-files" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.zip,image/png,image/jpeg,image/webp,application/pdf,text/plain,application/zip">
+            <p class="attachment-note">Maksymalnie 5 plików po 5 MB. Obrazy zostaną automatycznie usunięte 3 dni po odpowiedzi obsługi.</p>
+          </div>
+          <div class="reply-actions"><span class="small">Odpowiedź zostanie zapisana w historii zgłoszenia.</span><button id="ticket-reply-submit" class="button primary" type="submit">Wyślij odpowiedź</button></div>
+        </form>
+      </article>
+      <div id="ticket-empty-detail" class="empty-detail"><div><h3>Wybierz ticket</h3><p>Kliknij zgłoszenie z listy, aby zobaczyć rozmowę i odpowiedzieć użytkownikowi.</p></div></div>
+    </div>
+    <p id="staff-status" role="status" aria-live="polite"></p>
+  </section>
+</main>
+<script src="./discord-auth-backend/auth-config.js?v=20261206-tornadomc-config"></script>
+<script src="./site-maintenance.js?v=20261206-tornadomc-ids" defer></script>
+<script src="./discord-auth-backend/auth-widget.js?v=20261211-static-widget" defer></script>
+<script src="./ticket-staff.js?v=20261206-attachments-v1" defer></script>
+</body>
+</html>
