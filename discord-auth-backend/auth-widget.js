@@ -1,6 +1,6 @@
 
 /*
- * TornadoMC - pełny widget konta + łączenie konta Minecraft.
+ * TornadoMC - widget konta Discord + łączenie konta Minecraft.
  * Plik: discord-auth-backend/auth-widget.js
  */
 (function () {
@@ -8,40 +8,30 @@
 
   const API = String(
     window.TORNADOMC_AUTH_API ||
-    window.tornadomc_AUTH_API ||
     'https://tornadomc.onrender.com'
   ).replace(/\/$/, '');
 
   window.TORNADOMC_AUTH_API = API;
-  window.tornadomc_AUTH_API = API;
 
-  // Zabezpieczenie przed ponownym uruchomieniem.
   if (window.__TORNADOMC_FULL_WIDGET_LOADER__) return;
   window.__TORNADOMC_FULL_WIDGET_LOADER__ = true;
 
-  // Źródło pełnego widgetu.
   const WIDGET_URLS = [
     'https://raw.githubusercontent.com/sbkzaw2000-maker/Tornadocode/e340ba8a857ff79c268e3a481f3f658860ff0e31/discord-auth-backend/auth-widget.js',
     'https://cdn.jsdelivr.net/gh/sbkzaw2000-maker/Tornadocode@e340ba8a857ff79c268e3a481f3f658860ff0e31/discord-auth-backend/auth-widget.js'
   ];
 
-  const minecraftIntegration = String.raw`
+  const minecraftIntegration = `
 (function () {
   'use strict';
 
   if (window.__TORNADOMC_MINECRAFT_PROFILE__) return;
   window.__TORNADOMC_MINECRAFT_PROFILE__ = true;
 
-  const apiBase = String(
-    window.TORNADOMC_AUTH_API ||
-    window.tornadomc_AUTH_API ||
-    ''
-  ).replace(/\/$/, '');
-
-  const modalId = 'tornadomc-account-modal';
+  const apiBase = String(window.TORNADOMC_AUTH_API || '').replace(/\\/$/, '');
 
   function installMinecraftSection() {
-    const modal = document.getElementById(modalId);
+    const modal = document.getElementById('tornadomc-account-modal');
     const card = modal && modal.querySelector('.tc-account-pro-card');
 
     if (!card || card.querySelector('#tc-account-minecraft-section')) return;
@@ -49,90 +39,53 @@
     const section = document.createElement('section');
     section.id = 'tc-account-minecraft-section';
     section.className = 'tc-account-section';
-    section.setAttribute('aria-label', 'Połączenie konta Minecraft');
 
-    section.innerHTML = \`
-      <style>
-        #tc-account-minecraft-section .tc-mc-status {
-          margin: 8px 0 12px;
-          color: #91a9ba;
-          font-size: 12px;
-          line-height: 1.6;
-          overflow-wrap: anywhere;
-        }
+    const style = document.createElement('style');
+    style.textContent = [
+      '#tc-account-minecraft-section .tc-mc-status{margin:8px 0 12px;color:#91a9ba;font-size:12px;line-height:1.6;overflow-wrap:anywhere}',
+      '#tc-account-minecraft-section .tc-mc-form{display:grid;gap:10px}',
+      '#tc-account-minecraft-section .tc-mc-input{width:100%;box-sizing:border-box;border:1px solid #31566b;border-radius:9px;background:#07131d;color:#fff;padding:13px;font:800 16px Consolas,monospace;letter-spacing:1.5px;text-align:center;text-transform:uppercase}',
+      '#tc-account-minecraft-section .tc-mc-submit{width:100%;border:0;border-radius:9px;padding:13px;background:linear-gradient(110deg,#5bd8fa,#688eff);color:#07131d;font-weight:900;cursor:pointer}',
+      '#tc-account-minecraft-section .tc-mc-submit:disabled{opacity:.6;cursor:wait}'
+    ].join('');
+    section.appendChild(style);
 
-        #tc-account-minecraft-section .tc-mc-form {
-          display: grid;
-          gap: 10px;
-        }
+    const heading = document.createElement('h3');
+    heading.textContent = 'Konto Minecraft';
+    section.appendChild(heading);
 
-        #tc-account-minecraft-section .tc-mc-input {
-          width: 100%;
-          min-width: 0;
-          box-sizing: border-box;
-          border: 1px solid #31566b;
-          border-radius: 9px;
-          background: #07131d;
-          color: #fff;
-          padding: 13px 14px;
-          font: 800 16px/1.3 Consolas, monospace;
-          letter-spacing: 1.5px;
-          text-align: center;
-          text-transform: uppercase;
-        }
+    const status = document.createElement('p');
+    status.className = 'tc-mc-status';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    status.textContent = 'Sprawdzam połączenie...';
+    section.appendChild(status);
 
-        #tc-account-minecraft-section .tc-mc-submit {
-          width: 100%;
-          border: 0;
-          border-radius: 9px;
-          padding: 13px 16px;
-          background: linear-gradient(110deg,#5bd8fa,#688eff);
-          color: #07131d;
-          font-weight: 900;
-          cursor: pointer;
-        }
+    const form = document.createElement('form');
+    form.className = 'tc-mc-form';
+    form.hidden = true;
 
-        #tc-account-minecraft-section .tc-mc-submit:disabled {
-          opacity: .6;
-          cursor: wait;
-        }
-      </style>
+    const label = document.createElement('label');
+    label.textContent = 'Kod wygenerowany w grze przez /strona';
+    form.appendChild(label);
 
-      <h3>Konto Minecraft</h3>
+    const input = document.createElement('input');
+    input.className = 'tc-mc-input';
+    input.type = 'text';
+    input.maxLength = 14;
+    input.autocomplete = 'one-time-code';
+    input.placeholder = 'TM-ABCDE-FGHIJ';
+    input.required = true;
+    form.appendChild(input);
 
-      <p class="tc-mc-status" id="tc-mc-status"
-         role="status" aria-live="polite">
-        Sprawdzam połączenie...
-      </p>
+    const submit = document.createElement('button');
+    submit.className = 'tc-mc-submit';
+    submit.type = 'submit';
+    submit.textContent = 'Połącz konto Minecraft';
+    form.appendChild(submit);
 
-      <form class="tc-mc-form" id="tc-mc-form" hidden>
-        <label for="tc-mc-code">
-          Kod wygenerowany w grze przez /strona
-        </label>
-
-        <input
-          class="tc-mc-input"
-          id="tc-mc-code"
-          name="code"
-          type="text"
-          maxlength="14"
-          autocomplete="one-time-code"
-          placeholder="TM-ABCDE-FGHIJ"
-          required
-        >
-
-        <button class="tc-mc-submit" id="tc-mc-submit" type="submit">
-          Połącz konto Minecraft
-        </button>
-      </form>
-    \`;
-
+    section.appendChild(form);
     card.appendChild(section);
-
-    const status = section.querySelector('#tc-mc-status');
-    const form = section.querySelector('#tc-mc-form');
-    const input = section.querySelector('#tc-mc-code');
-    const submit = section.querySelector('#tc-mc-submit');
 
     function setStatus(message, color) {
       status.textContent = message;
@@ -141,7 +94,7 @@
 
     async function getSession() {
       if (!apiBase) {
-        throw new Error('Brak konfiguracji API strony. Sprawdź auth-config.js.');
+        throw new Error('Brak konfiguracji API strony.');
       }
 
       const response = await fetch(apiBase + '/api/auth/session', {
@@ -184,12 +137,7 @@
       }
     }).catch((error) => {
       if (!section.isConnected) return;
-
-      setStatus(
-        error instanceof Error ? error.message : 'Nie udało się sprawdzić konta.',
-        '#ffb36b'
-      );
-
+      setStatus(error.message || 'Nie udało się sprawdzić konta.', '#ffb36b');
       form.hidden = false;
     });
 
@@ -201,7 +149,8 @@
         .slice(0, 10);
 
       input.value = raw
-        ? 'TM-' + raw.slice(0, 5) + (raw.length > 5 ? '-' + raw.slice(5) : '')
+        ? 'TM-' + raw.slice(0, 5) +
+          (raw.length > 5 ? '-' + raw.slice(5) : '')
         : '';
     });
 
@@ -248,12 +197,8 @@
 
         input.value = '';
         form.hidden = true;
-
       } catch (error) {
-        setStatus(
-          error instanceof Error ? error.message : 'Nie udało się połączyć konta.',
-          '#ffb36b'
-        );
+        setStatus(error.message || 'Nie udało się połączyć konta.', '#ffb36b');
       } finally {
         submit.disabled = false;
         submit.textContent = 'Połącz konto Minecraft';
@@ -283,6 +228,26 @@
 })();
 `;
 
+  function rebrand(source) {
+    source = source.replace(/tornadocode/gi, function (match) {
+      if (match === match.toUpperCase()) return 'TORNADOMC';
+      if (match.charAt(0) === match.charAt(0).toUpperCase()) return 'TornadoMC';
+      return 'tornadomc';
+    });
+
+    source = source.replace(
+      'TORNADOMC / ACCOUNT',
+      'TORNADOMC / KONTO'
+    );
+
+    source = source.replace(
+      'Zaloguj się do swojego konta TornadoMC, zarządzaj projektami i miej wszystkie swoje usługi w jednym miejscu.',
+      'Zaloguj się do swojego konta TornadoMC i zarządzaj profilem oraz połączonymi usługami.'
+    );
+
+    return source;
+  }
+
   async function fetchWidgetSource() {
     let lastError = null;
 
@@ -298,23 +263,13 @@
           throw new Error('HTTP ' + response.status);
         }
 
-        let source = await response.text();
+        const source = await response.text();
 
         if (source.length < 20000 || !source.includes('tc-account-pro-card')) {
           throw new Error('Pobrany plik nie zawiera pełnego widgetu.');
         }
 
-        // Przepisanie nazw, identyfikatorów i tekstów na TornadoMC.
-        source = source.replace(/tornadocode/gi, 'tornadomc');
-
-        // Podłączenie API TornadoMC do starego kodu widgetu.
-        source = source.replace(
-          /window\.TORNADOMC_AUTH_API\s*\|\|\s*''/g,
-          "window.TORNADOMC_AUTH_API || window.tornadomc_AUTH_API || ''"
-        );
-
-        return source;
-
+        return rebrand(source);
       } catch (error) {
         lastError = error;
       }
@@ -328,22 +283,30 @@
       const source = await fetchWidgetSource();
 
       const script = document.createElement('script');
-
-      script.id = 'tornadomc-full-account-widget-runtime';
-
-      script.textContent =
-        source + '\n;\n' + minecraftIntegration;
+      script.id = 'tornadomc-account-widget-runtime';
+      script.textContent = source + '\n;\n' + minecraftIntegration;
 
       (document.head || document.documentElement).appendChild(script);
       script.remove();
 
     } catch (error) {
-      console.error('TornadoMC: nie udało się uruchomić widgetu konta.', error);
+      console.error('TornadoMC: błąd uruchamiania widgetu:', error);
+
+      const message = document.createElement('div');
+      message.id = 'tornadomc-widget-error';
+      message.textContent =
+        'Nie udało się załadować widgetu konta TornadoMC: ' +
+        (error.message || String(error));
+
+      message.style.cssText =
+        'position:fixed;z-index:2147483647;bottom:15px;right:15px;' +
+        'max-width:380px;padding:14px;background:#351a24;color:#fff;' +
+        'border:1px solid #a64b58;border-radius:10px;font:13px Arial,sans-serif';
+
+      if (document.body) document.body.appendChild(message);
 
       window.dispatchEvent(new CustomEvent('tornadomc-widget-error', {
-        detail: {
-          message: error instanceof Error ? error.message : String(error)
-        }
+        detail: { message: error.message || String(error) }
       }));
     }
   }
