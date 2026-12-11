@@ -10,7 +10,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-const BASE_SERVER_URL = 'https://raw.githubusercontent.com/sbkzaw2000-maker/Tornadocode/a71c8e059b6beea3b081b8acdb3131f7fb96b6fd/discord-auth-backend/server.js';
+const BASE_SERVER_URL = 'https://raw.githubusercontent.com/sbkzaw2000-maker/tornadomc/a71c8e059b6beea3b081b8acdb3131f7fb96b6fd/discord-auth-backend/server.js';
 const GENERATED_SERVER_PATH = path.join(__dirname, '.server-runtime-minecraft.js');
 
 function replaceOnce(source, find, replacement, label) {
