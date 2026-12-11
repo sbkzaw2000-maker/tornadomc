@@ -1,1249 +1,295 @@
-
 'use strict';
 
-require('dotenv').config();
-
-const crypto = require('node:crypto');
-const bcrypt = require('bcryptjs');
-const { Pool } = require('pg');
-const {
-  Client,
-  GatewayIntentBits
-} = require('discord.js');
-
-const {
-  attachWebsiteAdminRoutes,
-  initializeWebsiteAdmin
-} = require('./website-admin');
-const express = require('express');
-const { rateLimit } = require('express-rate-limit');
-const helmet = require('helmet');
-
-const requiredEnvironment = [
-  'DATABASE_URL',
-  'FRONTEND_ORIGIN',
-  'FRONTEND_URL',
-  'API_BASE_URL',
-  'DISCORD_CLIENT_ID',
-  'DISCORD_CLIENT_SECRET',
-  'DISCORD_BOT_TOKEN',
-  'DISCORD_GUILD_ID',
-  'ADMIN_ROLE_ID',
-  'TICKET_STAFF_ROLE_ID'
-];
-
-for (const name of requiredEnvironment) {
-  if (!process.env[name]) {
-    throw new Error(
-      `Missing required environment variable: ${name}`
-    );
-  }
-}
-
-const frontendOrigin = new URL(
-  process.env.FRONTEND_ORIGIN
-).origin;
-
-const frontendUrl = new URL(
-  process.env.FRONTEND_URL
-).toString();
-
-const apiBaseUrl = new URL(
-  process.env.API_BASE_URL
-).toString().replace(/\/$/, '');
-
-const redirectUri = `${apiBaseUrl}/api/discord/callback`;
-
-const discordChannelId = process.env.DISCORD_CHANNEL_ID;
-
-const cookieName = 'tornadocode_session';
-
-const sessionLifetimeMs =
-  7 * 24 * 60 * 60 * 1000;
-
-const sameSite = (
-  process.env.SESSION_SAME_SITE || 'none'
-).toLowerCase();
-
-if (!/^\d{17,20}$/.test(discordChannelId)) {
-  throw new Error(
-    'DISCORD_CHANNEL_ID musi być pełnym numerycznym ID kanału Discord.'
-  );
-}
-
-if (!['lax', 'strict', 'none'].includes(sameSite)) {
-  throw new Error(
-    'SESSION_SAME_SITE musi mieć wartość lax, strict lub none.'
-  );
-}
-
-if (
-  sameSite === 'none' &&
-  process.env.NODE_ENV === 'production' &&
-  !apiBaseUrl.startsWith('https://')
-) {
-  throw new Error(
-    'SESSION_SAME_SITE=none wymaga HTTPS w produkcji.'
-  );
-}
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  max: 5,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000
-});
-
-pool.on('error', (error) => {
-  console.error(
-    'Unexpected PostgreSQL pool error:',
-    error
-  );
-});
-
-async function initializeDatabase() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id BIGSERIAL PRIMARY KEY,
-      email TEXT NOT NULL UNIQUE,
-      password_hash TEXT,
-      discord_id TEXT UNIQUE,
-      discord_username TEXT,
-      discord_global_name TEXT,
-      can_create_projects BOOLEAN NOT NULL DEFAULT FALSE,
-      created_at BIGINT NOT NULL
-    );
-
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS discord_username TEXT;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS discord_global_name TEXT;
-    -- Konta tworzone przez Discord OAuth nie mają lokalnego hasła.
-    ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
-
-    CREATE TABLE IF NOT EXISTS sessions (
-      token_hash TEXT PRIMARY KEY,
-      user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
-      csrf_token TEXT NOT NULL,
-      expires_at BIGINT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS discord_oauth_states (
-      state_hash TEXT PRIMARY KEY,
-      session_hash TEXT,
-      user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
-      flow_type TEXT NOT NULL DEFAULT 'link',
-      expires_at BIGINT NOT NULL
-    );
-
-    -- Migracja istniejącej tabeli OAuth, która wcześniej obsługiwała tylko łączenie kont.
-    ALTER TABLE discord_oauth_states ALTER COLUMN session_hash DROP NOT NULL;
-    ALTER TABLE discord_oauth_states ALTER COLUMN user_id DROP NOT NULL;
-    ALTER TABLE discord_oauth_states ADD COLUMN IF NOT EXISTS flow_type TEXT NOT NULL DEFAULT 'link';
-
-    CREATE TABLE IF NOT EXISTS projects (
-      id BIGSERIAL PRIMARY KEY,
-      owner_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      created_at BIGINT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS sessions_expiry
-      ON sessions(expires_at);
-
-    CREATE INDEX IF NOT EXISTS oauth_states_expiry
-      ON discord_oauth_states(expires_at);
-  `);
-}
-
-function hash(value) {
-  return crypto
-    .createHash('sha256')
-    .update(value)
-    .digest('hex');
-}
-
-function timingSafeEqualText(left, right) {
-  const leftBuffer = Buffer.from(String(left || ''));
-  const rightBuffer = Buffer.from(String(right || ''));
-
-  return (
-    leftBuffer.length === rightBuffer.length &&
-    crypto.timingSafeEqual(leftBuffer, rightBuffer)
-  );
-}
-
-function setSessionCookie(res, token) {
-  const secure = process.env.NODE_ENV === 'production';
-
-  const parts = [
-    `${cookieName}=${encodeURIComponent(token)}`,
-    'Path=/',
-    `Max-Age=${Math.floor(sessionLifetimeMs / 1000)}`,
-    'HttpOnly',
-    `SameSite=${sameSite[0].toUpperCase()}${sameSite.slice(1)}`
-  ];
-
-  if (secure) {
-    parts.push('Secure');
-  }
-
-  res.setHeader(
-    'Set-Cookie',
-    parts.join('; ')
-  );
-}
-
-function readCookie(req, name) {
-  const cookieHeader = req.headers.cookie || '';
-
-  for (const part of cookieHeader.split(';')) {
-    const separator = part.indexOf('=');
-
-    if (
-      separator < 0 ||
-      part.slice(0, separator).trim() !== name
-    ) {
-      continue;
-    }
-
-    try {
-      return decodeURIComponent(
-        part.slice(separator + 1).trim()
-      );
-    } catch {
-      return null;
-    }
-  }
-
-  return null;
-}
-
-async function createSession(userId = null) {
-  const token = crypto.randomBytes(32).toString('base64url');
-
-  const csrfToken = crypto.randomBytes(32).toString('base64url');
-
-  const expiresAt = Date.now() + sessionLifetimeMs;
-
-  const tokenHash = hash(token);
-
-  await pool.query(
-    `INSERT INTO sessions
-       (token_hash, user_id, csrf_token, expires_at)
-     VALUES ($1, $2, $3, $4)`,
-    [
-      tokenHash,
-      userId,
-      csrfToken,
-      expiresAt
-    ]
-  );
-
-  return {
-    token,
-    tokenHash,
-    csrfToken,
-    userId,
-    expiresAt
-  };
-}
-
-const app = express();
-
-app.disable('x-powered-by');
-app.set('trust proxy', 1);
-
-app.use(helmet());
-
 /*
- * CORS
- * DELETE jest potrzebne do trwałego usuwania ticketów.
+ * TornadoMC - server.js replacement.
+ * This complete bootstrap fetches the last complete server.js from a pinned
+ * public GitHub commit, adds Minecraft account-link routes, then starts it.
+ * Keep discord-auth-backend/website-admin.js and package.json unchanged.
  */
-app.use((req, res, next) => {
-  const origin = req.get('origin');
 
-  if (origin && origin !== frontendOrigin) {
-    return res.status(403).json({
-      error: 'Origin not allowed.'
-    });
+const fs = require('node:fs/promises');
+const path = require('node:path');
+
+const BASE_SERVER_URL = 'https://raw.githubusercontent.com/sbkzaw2000-maker/Tornadocode/a71c8e059b6beea3b081b8acdb3131f7fb96b6fd/discord-auth-backend/server.js';
+const GENERATED_SERVER_PATH = path.join(__dirname, '.server-runtime-minecraft.js');
+
+function replaceOnce(source, find, replacement, label) {
+  const first = source.indexOf(find);
+  if (first < 0 || source.indexOf(find, first + find.length) >= 0) {
+    throw new Error('Nie można bezpiecznie zastosować zmiany: ' + label);
+  }
+  return source.slice(0, first) + replacement + source.slice(first + find.length);
+}
+
+function addMinecraftIntegration(source) {
+  if (source.includes('TornadoMC Minecraft link: plugin API')) {
+    throw new Error('Pobrany server.js zawiera już integrację Minecraft.');
   }
 
-  if (origin) {
-    res.setHeader(
-      'Access-Control-Allow-Origin',
-      frontendOrigin
+  const schemaAnchor = '    ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;';
+  source = replaceOnce(source, schemaAnchor, schemaAnchor + `
+
+    -- TornadoMC Minecraft account linking schema.
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS minecraft_uuid TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS minecraft_username TEXT;
+    CREATE UNIQUE INDEX IF NOT EXISTS users_minecraft_uuid_unique
+      ON users(minecraft_uuid) WHERE minecraft_uuid IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS minecraft_link_codes (
+      code_hash TEXT PRIMARY KEY,
+      minecraft_uuid TEXT NOT NULL,
+      minecraft_username TEXT NOT NULL,
+      expires_at BIGINT NOT NULL,
+      created_at BIGINT NOT NULL,
+      used_at BIGINT,
+      used_by BIGINT REFERENCES users(id) ON DELETE SET NULL
     );
+    CREATE INDEX IF NOT EXISTS minecraft_link_codes_expiry
+      ON minecraft_link_codes(expires_at);
+    CREATE INDEX IF NOT EXISTS minecraft_link_codes_player_pending
+      ON minecraft_link_codes(minecraft_uuid) WHERE used_at IS NULL;`, 'schemat bazy danych');
 
-    res.setHeader(
-      'Access-Control-Allow-Credentials',
-      'true'
-    );
+  source = replaceOnce(
+    source,
+    "      'Access-Control-Allow-Headers',\n      'Content-Type, X-CSRF-Token'",
+    "      'Access-Control-Allow-Headers',\n      'Content-Type, X-CSRF-Token, X-Minecraft-Link-Key'",
+    'nagłówek CORS pluginu'
+  );
 
-    res.setHeader('Vary', 'Origin');
+  const pluginRoute = `// TornadoMC Minecraft link: plugin API.
+const minecraftCodeAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const minecraftCodeRateLimit = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false });
 
-    res.setHeader(
-      'Access-Control-Allow-Methods',
-      'GET, POST, DELETE, OPTIONS'
-    );
-
-    res.setHeader(
-      'Access-Control-Allow-Headers',
-      'Content-Type, X-CSRF-Token'
-    );
-  }
-
-  if (req.method === 'OPTIONS') {
-    return res.sendStatus(origin ? 204 : 403);
-  }
-
-  next();
-});
-
-app.use(express.json({
-  limit: '16kb'
-}));
-
-// Sesje są przechowywane w Neon PostgreSQL.
-app.use('/api', async (req, res, next) => {
+app.post('/api/minecraft/link-codes', minecraftCodeRateLimit, async (req, res, next) => {
   try {
-    const token = readCookie(
-      req,
-      cookieName
+    const expectedSecret = String(process.env.MINECRAFT_LINK_SECRET || '');
+    if (!expectedSecret) return res.status(503).json({ error: 'Integracja Minecraft nie jest skonfigurowana.' });
+    const providedSecret = String(req.get('x-minecraft-link-key') || '');
+    if (!timingSafeEqualText(providedSecret, expectedSecret)) {
+      return res.status(403).json({ error: 'Nieprawidłowy klucz integracji Minecraft.' });
+    }
+
+    const minecraftUuid = typeof req.body.uuid === 'string' ? req.body.uuid.trim().toLowerCase() : '';
+    const minecraftUsername = typeof req.body.username === 'string' ? req.body.username.trim() : '';
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(minecraftUuid)) {
+      return res.status(400).json({ error: 'Nieprawidłowy UUID Minecraft.' });
+    }
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(minecraftUsername)) {
+      return res.status(400).json({ error: 'Nieprawidłowy nick Minecraft.' });
+    }
+
+    const alreadyLinked = await pool.query(
+      'SELECT id FROM users WHERE minecraft_uuid = $1 LIMIT 1',
+      [minecraftUuid]
+    );
+    if (alreadyLinked.rows.length) {
+      return res.status(409).json({ error: 'To konto Minecraft jest już połączone z kontem strony.' });
+    }
+
+    const now = Date.now();
+    await pool.query(
+      'DELETE FROM minecraft_link_codes WHERE minecraft_uuid = $1 AND used_at IS NULL',
+      [minecraftUuid]
+    );
+    await pool.query(
+      'DELETE FROM minecraft_link_codes WHERE expires_at < $1 OR (used_at IS NOT NULL AND used_at < $2)',
+      [now, now - 7 * 24 * 60 * 60 * 1000]
     );
 
-    let session = null;
+    let rawCode = '';
+    let saved = false;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      rawCode = Array.from(
+        { length: 10 },
+        () => minecraftCodeAlphabet[crypto.randomInt(minecraftCodeAlphabet.length)]
+      ).join('');
 
-    if (token) {
-      const result = await pool.query(
-        `SELECT token_hash, user_id, csrf_token, expires_at
-         FROM sessions
-         WHERE token_hash = $1`,
-        [hash(token)]
-      );
-
-      session = result.rows[0] || null;
+      try {
+        await pool.query(
+          'INSERT INTO minecraft_link_codes (code_hash, minecraft_uuid, minecraft_username, expires_at, created_at) VALUES ($1, $2, $3, $4, $5)',
+          [hash(rawCode), minecraftUuid, minecraftUsername, now + 5 * 60 * 1000, now]
+        );
+        saved = true;
+        break;
+      } catch (error) {
+        if (error.code !== '23505') throw error;
+      }
     }
 
-    if (
-      session &&
-      Number(session.expires_at) <= Date.now()
-    ) {
-      await pool.query(
-        'DELETE FROM sessions WHERE token_hash = $1',
-        [session.token_hash]
-      );
-
-      session = null;
-    }
-
-    if (!session) {
-      const freshSession = await createSession();
-
-      setSessionCookie(
-        res,
-        freshSession.token
-      );
-
-      session = {
-        token_hash: freshSession.tokenHash,
-        user_id: null,
-        csrf_token: freshSession.csrfToken,
-        expires_at: freshSession.expiresAt
-      };
-    } else {
-      session.expires_at =
-        Date.now() + sessionLifetimeMs;
-
-      await pool.query(
-        `UPDATE sessions
-         SET expires_at = $1
-         WHERE token_hash = $2`,
-        [
-          session.expires_at,
-          session.token_hash
-        ]
-      );
-    }
-
-    req.authSession = session;
-
-    next();
+    if (!saved) throw new Error('Nie udało się wygenerować unikalnego kodu Minecraft.');
+    return res.status(201).json({
+      code: 'TM-' + rawCode.slice(0, 5) + '-' + rawCode.slice(5),
+      expiresIn: 300
+    });
   } catch (error) {
     next(error);
   }
 });
 
-function requireCsrf(req, res, next) {
-  const origin = req.get('origin');
+`;
+  source = replaceOnce(
+    source,
+    '// Sesje są przechowywane w Neon PostgreSQL.',
+    pluginRoute + '// Sesje są przechowywane w Neon PostgreSQL.',
+    'endpoint generowania kodów'
+  );
 
-  if (
-    origin !== frontendOrigin ||
-    !timingSafeEqualText(
-      req.get('x-csrf-token'),
-      req.authSession.csrf_token
-    )
-  ) {
-    return res.status(403).json({
-      error: 'Invalid CSRF token or origin.'
-    });
-  }
+  source = replaceOnce(
+    source,
+    'SELECT id, email, discord_id, discord_username, discord_global_name, can_create_projects',
+    'SELECT id, email, discord_id, discord_username, discord_global_name, can_create_projects, minecraft_uuid, minecraft_username',
+    'dane użytkownika requireUser'
+  );
 
-  next();
+  source = replaceOnce(
+    source,
+    'can_create_projects, created_at\n         FROM users\n         WHERE id = $1',
+    'can_create_projects, minecraft_uuid, minecraft_username, created_at\n         FROM users\n         WHERE id = $1',
+    'dane sesji logowania'
+  );
+
+  source = replaceOnce(
+    source,
+    '                can_create_projects, created_at\n         FROM users\n         WHERE email = $1',
+    '                can_create_projects, minecraft_uuid, minecraft_username, created_at\n         FROM users\n         WHERE email = $1',
+    'dane użytkownika logowania'
+  );
+
+  source = replaceOnce(
+    source,
+    '    discordGlobalName: user.discord_global_name || null,\n    canCreateProjects:',
+    '    discordGlobalName: user.discord_global_name || null,\n    minecraftUuid: user.minecraft_uuid || null,\n    minecraftUsername: user.minecraft_username || null,\n    canCreateProjects:',
+    'publiczny profil użytkownika'
+  );
+
+  const claimRoute = `// TornadoMC Minecraft link: redeem a one-time code from the logged-in profile.
+function normalizeMinecraftLinkCode(value) {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toUpperCase().replace(/^TM-/, '').replace(/-/g, '');
+  return /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10}$/.test(normalized) ? normalized : null;
 }
 
-async function requireUser(req, res, next) {
+app.post('/api/minecraft/link', authRateLimit, requireCsrf, requireUser, async (req, res, next) => {
+  const normalizedCode = normalizeMinecraftLinkCode(req.body.code);
+  if (!normalizedCode) {
+    return res.status(400).json({ error: 'Wpisz poprawny kod w formacie TM-XXXXX-XXXXX.' });
+  }
+
+  const client = await pool.connect();
+  let transactionOpen = false;
   try {
-    if (!req.authSession.user_id) {
-      return res.status(401).json({
-        error: 'Sign in is required.'
-      });
+    await client.query('BEGIN');
+    transactionOpen = true;
+
+    const codeResult = await client.query(
+      'SELECT code_hash, minecraft_uuid, minecraft_username, expires_at, used_at FROM minecraft_link_codes WHERE code_hash = $1 FOR UPDATE',
+      [hash(normalizedCode)]
+    );
+    const codeRow = codeResult.rows[0] || null;
+
+    if (!codeRow) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(404).json({ error: 'Kod jest nieprawidłowy lub został już wykorzystany.' });
+    }
+    if (codeRow.used_at !== null) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(409).json({ error: 'Ten kod został już wykorzystany.' });
+    }
+    if (Number(codeRow.expires_at) <= Date.now()) {
+      await client.query('DELETE FROM minecraft_link_codes WHERE code_hash = $1', [codeRow.code_hash]);
+      await client.query('COMMIT');
+      transactionOpen = false;
+      return res.status(410).json({ error: 'Kod wygasł. Wygeneruj nowy kod w grze przez /strona.' });
     }
 
-    const result = await pool.query(
-      `SELECT id, email, discord_id, discord_username, discord_global_name, can_create_projects
-       FROM users
-       WHERE id = $1`,
-      [req.authSession.user_id]
+    const current = await client.query(
+      'SELECT minecraft_uuid FROM users WHERE id = $1 FOR UPDATE',
+      [req.user.id]
+    );
+    const currentUuid = current.rows[0] ? current.rows[0].minecraft_uuid : null;
+    if (currentUuid && currentUuid !== codeRow.minecraft_uuid) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(409).json({ error: 'To konto strony ma już przypisane inne konto Minecraft.' });
+    }
+
+    const owner = await client.query(
+      'SELECT id FROM users WHERE minecraft_uuid = $1 AND id <> $2 LIMIT 1 FOR UPDATE',
+      [codeRow.minecraft_uuid, req.user.id]
+    );
+    if (owner.rows.length) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(409).json({ error: 'To konto Minecraft jest już przypisane do innego konta strony.' });
+    }
+
+    const now = Date.now();
+    await client.query(
+      'UPDATE users SET minecraft_uuid = $1, minecraft_username = $2 WHERE id = $3',
+      [codeRow.minecraft_uuid, codeRow.minecraft_username, req.user.id]
+    );
+    await client.query(
+      'UPDATE minecraft_link_codes SET used_at = $1, used_by = $2 WHERE code_hash = $3',
+      [now, req.user.id, codeRow.code_hash]
     );
 
-    req.user = result.rows[0] || null;
-
-    if (!req.user) {
-      return res.status(401).json({
-        error: 'Account no longer exists.'
-      });
-    }
-
-    next();
-  } catch (error) {
-    next(error);
-  }
-}
-
-function requireProjectAccess(req, res, next) {
-  if (!req.user.can_create_projects) {
-    return res.status(403).json({
-      error: 'Project creation access has not been granted.'
-    });
-  }
-
-  next();
-}
-
-function publicUser(user) {
-  if (!user) {
-    return null;
-  }
-
-  return {
-    email: user.email,
-    discordLinked: Boolean(user.discord_id),
-    discordId: user.discord_id || null,
-    discordUsername: user.discord_username || null,
-    discordGlobalName: user.discord_global_name || null,
-    canCreateProjects: Boolean(user.can_create_projects),
-
-    createdAt:
-      user.created_at === undefined ||
-      user.created_at === null
-        ? null
-        : Number(user.created_at)
-  };
-}
-
-async function rotateSession(req, res, userId) {
-  const session = await createSession(userId);
-
-  await pool.query(
-    'DELETE FROM sessions WHERE token_hash = $1',
-    [req.authSession.token_hash]
-  );
-
-  setSessionCookie(
-    res,
-    session.token
-  );
-
-  req.authSession = {
-    token_hash: session.tokenHash,
-    user_id: userId,
-    csrf_token: session.csrfToken,
-    expires_at: session.expiresAt
-  };
-
-  return session;
-}
-
-function authPayload(session, user) {
-  return {
-    csrfToken: session.csrf_token,
-    user: publicUser(user)
-  };
-}
-
-const authRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  message: {
-    error: 'Too many authentication attempts. Try again later.'
-  }
-});
-
-app.get('/health', async (req, res) => {
-  try {
-    await pool.query('SELECT 1');
-
-    res.json({
+    await client.query('COMMIT');
+    transactionOpen = false;
+    return res.json({
       ok: true,
-      database: 'connected'
+      minecraft: { uuid: codeRow.minecraft_uuid, username: codeRow.minecraft_username }
     });
   } catch (error) {
-    console.error(
-      'Health check database error:',
-      error
-    );
-
-    res.status(503).json({
-      ok: false,
-      database: 'disconnected'
-    });
-  }
-});
-
-app.get('/api/auth/session', async (req, res, next) => {
-  try {
-    let user = null;
-
-    if (req.authSession.user_id) {
-      const result = await pool.query(
-        `SELECT email, discord_id, discord_username, discord_global_name,
-                can_create_projects, created_at
-         FROM users
-         WHERE id = $1`,
-        [req.authSession.user_id]
-      );
-
-      user = result.rows[0] || null;
+    if (transactionOpen) {
+      try { await client.query('ROLLBACK'); } catch {}
     }
-
-    res.json(
-      authPayload(req.authSession, user)
-    );
-  } catch (error) {
+    if (error && error.code === '23505') {
+      return res.status(409).json({ error: 'To konto Minecraft jest już przypisane do innego konta strony.' });
+    }
     next(error);
+  } finally {
+    client.release();
   }
 });
 
-app.post(
-  '/api/auth/register',
-  authRateLimit,
-  requireCsrf,
-  async (req, res, next) => {
-    try {
-      const email =
-        typeof req.body.email === 'string'
-          ? req.body.email.trim().toLowerCase()
-          : '';
-
-      const password =
-        typeof req.body.password === 'string'
-          ? req.body.password
-          : '';
-
-      if (
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-        email.length > 254
-      ) {
-        return res.status(400).json({
-          error: 'Enter a valid email address.'
-        });
-      }
-
-      if (
-        password.length < 12 ||
-        Buffer.byteLength(password, 'utf8') > 72
-      ) {
-        return res.status(400).json({
-          error: 'Password must be at least 12 characters and no more than 72 bytes.'
-        });
-      }
-
-      const passwordHash = await bcrypt.hash(
-        password,
-        12
-      );
-
-      let userResult;
-
-      try {
-        userResult = await pool.query(
-          `INSERT INTO users
-             (email, password_hash, created_at)
-           VALUES ($1, $2, $3)
-           RETURNING id, created_at`,
-          [
-            email,
-            passwordHash,
-            Date.now()
-          ]
-        );
-      } catch (error) {
-        if (error.code === '23505') {
-          return res.status(409).json({
-            error: 'An account with this email already exists.'
-          });
-        }
-
-        throw error;
-      }
-
-      const session = await rotateSession(
-        req,
-        res,
-        userResult.rows[0].id
-      );
-
-      res.status(201).json({
-        csrfToken: session.csrfToken,
-
-        user: {
-          email,
-          discordLinked: false,
-          discordId: null,
-          canCreateProjects: false,
-          createdAt: Number(
-            userResult.rows[0].created_at
-          )
-        }
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-app.post(
-  '/api/auth/login',
-  authRateLimit,
-  requireCsrf,
-  async (req, res, next) => {
-    try {
-      const email =
-        typeof req.body.email === 'string'
-          ? req.body.email.trim().toLowerCase()
-          : '';
-
-      const password =
-        typeof req.body.password === 'string'
-          ? req.body.password
-          : '';
-
-      const result = await pool.query(
-        `SELECT id, email, password_hash, discord_id,
-                discord_username, discord_global_name,
-                can_create_projects, created_at
-         FROM users
-         WHERE email = $1`,
-        [email]
-      );
-
-      const user = result.rows[0] || null;
-
-      const passwordMatches = Boolean(
-        user && typeof user.password_hash === 'string' && user.password_hash
-          ? await bcrypt.compare(password, user.password_hash)
-          : false
-      );
-
-      if (!passwordMatches) {
-        return res.status(401).json({
-          error: 'Invalid email or password.'
-        });
-      }
-
-      const session = await rotateSession(
-        req,
-        res,
-        user.id
-      );
-
-      res.json({
-        csrfToken: session.csrfToken,
-        user: publicUser(user)
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-app.post(
-  '/api/auth/logout',
-  requireCsrf,
-  async (req, res, next) => {
-    try {
-      await pool.query(
-        'DELETE FROM sessions WHERE token_hash = $1',
-        [req.authSession.token_hash]
-      );
-
-      const session = await createSession();
-
-      setSessionCookie(
-        res,
-        session.token
-      );
-
-      res.json({
-        csrfToken: session.csrfToken,
-        user: null
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-app.post(
-  '/api/auth/discord',
-  authRateLimit,
-  requireCsrf,
-  async (req, res, next) => {
-    try {
-      if (req.authSession.user_id) {
-        return res.status(409).json({
-          error: 'Najpierw wyloguj się, aby zalogować się przez inne konto Discord.'
-        });
-      }
-
-      const state = crypto.randomBytes(32).toString('base64url');
-
-      await pool.query(
-        `INSERT INTO discord_oauth_states
-           (state_hash, session_hash, user_id, flow_type, expires_at)
-         VALUES ($1, $2, NULL, 'login', $3)`,
-        [
-          hash(state),
-          req.authSession.token_hash,
-          Date.now() + 10 * 60 * 1000
-        ]
-      );
-
-      const authorizationUrl = new URL('https://discord.com/oauth2/authorize');
-      authorizationUrl.search = new URLSearchParams({
-        client_id: process.env.DISCORD_CLIENT_ID,
-        redirect_uri: redirectUri,
-        response_type: 'code',
-        scope: 'identify email',
-        state
-      }).toString();
-
-      res.json({ authorizationUrl: authorizationUrl.toString() });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-app.post(
-  '/api/discord/link',
-  requireCsrf,
-  requireUser,
-  async (req, res, next) => {
-    try {
-      if (req.user.discord_id) {
-        return res.status(409).json({
-          error: 'A Discord account is already linked.'
-        });
-      }
-
-      const state = crypto
-        .randomBytes(32)
-        .toString('base64url');
-
-      await pool.query(
-        `INSERT INTO discord_oauth_states
-           (state_hash, session_hash, user_id, flow_type, expires_at)
-         VALUES ($1, $2, $3, 'link', $4)`,
-        [
-          hash(state),
-          req.authSession.token_hash,
-          req.user.id,
-          Date.now() + 10 * 60 * 1000
-        ]
-      );
-
-      const authorizationUrl = new URL(
-        'https://discord.com/oauth2/authorize'
-      );
-
-      authorizationUrl.search = new URLSearchParams({
-        client_id: process.env.DISCORD_CLIENT_ID,
-        redirect_uri: redirectUri,
-        response_type: 'code',
-        scope: 'identify',
-        state
-      }).toString();
-
-      res.json({
-        authorizationUrl: authorizationUrl.toString()
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-function redirectToFrontend(res, result) {
-  const target = new URL(frontendUrl);
-
-  target.searchParams.set(
-    'discord',
-    result
+`;
+  source = replaceOnce(
+    source,
+    "app.post(\n  '/api/auth/register',",
+    claimRoute + "app.post(\n  '/api/auth/register',",
+    'endpoint wpisywania kodu w profilu'
   );
 
-  res.redirect(
-    303,
-    target.toString()
-  );
+  return source;
 }
 
-app.get(
-  '/api/discord/callback',
-  async (req, res, next) => {
-    try {
-      const state = typeof req.query.state === 'string' ? req.query.state : '';
-      const code = typeof req.query.code === 'string' ? req.query.code : '';
-
-      if (!state || !code || req.query.error) {
-        return redirectToFrontend(res, 'error');
-      }
-
-      const stateHash = hash(state);
-      const stateResult = await pool.query(
-        `SELECT state_hash, session_hash, user_id, flow_type, expires_at
-         FROM discord_oauth_states
-         WHERE state_hash = $1`,
-        [stateHash]
-      );
-      const stateRow = stateResult.rows[0] || null;
-
-      await pool.query(
-        'DELETE FROM discord_oauth_states WHERE state_hash = $1',
-        [stateHash]
-      );
-
-      if (
-        !stateRow ||
-        Number(stateRow.expires_at) <= Date.now() ||
-        stateRow.session_hash !== req.authSession.token_hash
-      ) {
-        return redirectToFrontend(res, 'error');
-      }
-
-      const flowType = stateRow.flow_type || 'link';
-      if (flowType === 'link') {
-        if (
-          !req.authSession.user_id ||
-          String(stateRow.user_id) !== String(req.authSession.user_id)
-        ) {
-          return redirectToFrontend(res, 'error');
-        }
-      } else if (flowType === 'login') {
-        if (stateRow.user_id !== null || req.authSession.user_id) {
-          return redirectToFrontend(res, 'error');
-        }
-      } else {
-        return redirectToFrontend(res, 'error');
-      }
-
-      const tokenResponse = await fetch(
-        'https://discord.com/api/oauth2/token',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            client_id: process.env.DISCORD_CLIENT_ID,
-            client_secret: process.env.DISCORD_CLIENT_SECRET,
-            grant_type: 'authorization_code',
-            code,
-            redirect_uri: redirectUri
-          })
-        }
-      );
-
-      if (!tokenResponse.ok) {
-        console.error('Discord OAuth token exchange failed:', tokenResponse.status);
-        return redirectToFrontend(res, 'error');
-      }
-
-      const tokenData = await tokenResponse.json();
-      if (typeof tokenData.access_token !== 'string' || !tokenData.access_token) {
-        return redirectToFrontend(res, 'error');
-      }
-
-      const discordResponse = await fetch(
-        'https://discord.com/api/v10/users/@me',
-        { headers: { Authorization: `Bearer ${tokenData.access_token}` } }
-      );
-
-      if (!discordResponse.ok) {
-        console.error('Discord OAuth profile request failed:', discordResponse.status);
-        return redirectToFrontend(res, 'error');
-      }
-
-      const discordUser = await discordResponse.json();
-      if (
-        typeof discordUser.id !== 'string' ||
-        !/^\d{17,20}$/.test(discordUser.id) ||
-        typeof discordUser.username !== 'string' ||
-        !discordUser.username.trim()
-      ) {
-        return redirectToFrontend(res, 'error');
-      }
-
-      const discordUsername = discordUser.username.trim().slice(0, 100);
-      const discordGlobalName = typeof discordUser.global_name === 'string' && discordUser.global_name.trim()
-        ? discordUser.global_name.trim().slice(0, 100)
-        : null;
-
-      if (flowType === 'link') {
-        try {
-          const update = await pool.query(
-            `UPDATE users
-             SET discord_id = $1,
-                 discord_username = $3,
-                 discord_global_name = $4
-             WHERE id = $2
-               AND (discord_id IS NULL OR discord_id = $1)
-             RETURNING id`,
-            [discordUser.id, stateRow.user_id, discordUsername, discordGlobalName]
-          );
-
-          if (update.rowCount !== 1) {
-            return redirectToFrontend(res, 'error');
-          }
-        } catch (error) {
-          if (error.code === '23505') {
-            return redirectToFrontend(res, 'error');
-          }
-          throw error;
-        }
-
-        return redirectToFrontend(res, 'linked');
-      }
-
-      // Logowanie przez Discord wymaga potwierdzonego adresu e-mail.
-      const discordEmail = typeof discordUser.email === 'string'
-        ? discordUser.email.trim().toLowerCase()
-        : '';
-      if (
-        discordUser.verified !== true ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(discordEmail) ||
-        discordEmail.length > 254
-      ) {
-        return redirectToFrontend(res, 'email-not-verified');
-      }
-
-      const client = await pool.connect();
-      let accountId = null;
-      try {
-        await client.query('BEGIN');
-
-        const byDiscord = await client.query(
-          `SELECT id, email
-           FROM users
-           WHERE discord_id = $1
-           FOR UPDATE`,
-          [discordUser.id]
-        );
-
-        if (byDiscord.rowCount) {
-          accountId = byDiscord.rows[0].id;
-          const emailOwner = await client.query(
-            `SELECT id FROM users
-             WHERE lower(email) = $1 AND id <> $2
-             LIMIT 1`,
-            [discordEmail, accountId]
-          );
-          if (emailOwner.rowCount) {
-            const conflict = new Error('EMAIL_ALREADY_USED');
-            conflict.code = 'DISCORD_EMAIL_ALREADY_USED';
-            throw conflict;
-          }
-
-          await client.query(
-            `UPDATE users
-             SET email = $1,
-                 discord_username = $2,
-                 discord_global_name = $3
-             WHERE id = $4`,
-            [discordEmail, discordUsername, discordGlobalName, accountId]
-          );
-        } else {
-          // Jeśli istnieje konto z tym zweryfikowanym e-mailem, bezpiecznie je łączymy.
-          const byEmail = await client.query(
-            `SELECT id, discord_id
-             FROM users
-             WHERE lower(email) = $1
-             LIMIT 1
-             FOR UPDATE`,
-            [discordEmail]
-          );
-
-          if (byEmail.rowCount) {
-            const existing = byEmail.rows[0];
-            if (existing.discord_id && existing.discord_id !== discordUser.id) {
-              const conflict = new Error('EMAIL_ALREADY_USED');
-              conflict.code = 'DISCORD_EMAIL_ALREADY_USED';
-              throw conflict;
-            }
-
-            accountId = existing.id;
-            await client.query(
-              `UPDATE users
-               SET discord_id = $1,
-                   discord_username = $2,
-                   discord_global_name = $3
-               WHERE id = $4`,
-              [discordUser.id, discordUsername, discordGlobalName, accountId]
-            );
-          } else {
-            const created = await client.query(
-              `INSERT INTO users
-                 (email, password_hash, discord_id, discord_username,
-                  discord_global_name, created_at)
-               VALUES ($1, NULL, $2, $3, $4, $5)
-               RETURNING id`,
-              [discordEmail, discordUser.id, discordUsername, discordGlobalName, Date.now()]
-            );
-            accountId = created.rows[0].id;
-          }
-        }
-
-        await client.query('COMMIT');
-      } catch (error) {
-        await client.query('ROLLBACK').catch(() => {});
-        if (error.code === 'DISCORD_EMAIL_ALREADY_USED') {
-          return redirectToFrontend(res, 'email-in-use');
-        }
-        if (error.code === '23505') {
-          return redirectToFrontend(res, 'email-in-use');
-        }
-        throw error;
-      } finally {
-        client.release();
-      }
-
-      await rotateSession(req, res, accountId);
-      return redirectToFrontend(res, 'logged-in');
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-app.get(
-  '/api/projects',
-  requireUser,
-  requireProjectAccess,
-  async (req, res, next) => {
-    try {
-      const result = await pool.query(
-        `SELECT id, name, kind, created_at AS "createdAt"
-         FROM projects
-         WHERE owner_id = $1
-         ORDER BY id DESC`,
-        [req.user.id]
-      );
-
-      res.json({
-        projects: result.rows.map((project) => ({
-          ...project,
-          id: Number(project.id),
-          createdAt: Number(project.createdAt)
-        }))
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-app.post(
-  '/api/projects',
-  requireCsrf,
-  requireUser,
-  requireProjectAccess,
-  async (req, res, next) => {
-    try {
-      const name =
-        typeof req.body.name === 'string'
-          ? req.body.name.trim()
-          : '';
-
-      const kind =
-        typeof req.body.kind === 'string'
-          ? req.body.kind.trim()
-          : '';
-
-      if (name.length < 1 || name.length > 100) {
-        return res.status(400).json({
-          error: 'Project name must be between 1 and 100 characters.'
-        });
-      }
-
-      if (!['website', 'discord-bot'].includes(kind)) {
-        return res.status(400).json({
-          error: 'Project kind must be website or discord-bot.'
-        });
-      }
-
-      const createdAt = Date.now();
-
-      const result = await pool.query(
-        `INSERT INTO projects
-           (owner_id, name, kind, created_at)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id`,
-        [
-          req.user.id,
-          name,
-          kind,
-          createdAt
-        ]
-      );
-
-      res.status(201).json({
-        project: {
-          id: Number(result.rows[0].id),
-          name,
-          kind,
-          createdAt
-        }
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-
-const bot = new Client({
-  // Slash commands wymagają tylko Guilds intent.
-  intents: [
-    GatewayIntentBits.Guilds
-  ]
-});
-
-// Podłączenie systemu administracyjnego web.
-attachWebsiteAdminRoutes(app, {
-  pool,
-  bot,
-  adminRoleId: process.env.ADMIN_ROLE_ID,
-  ticketStaffRoleId: process.env.TICKET_STAFF_ROLE_ID,
-  guildId: process.env.DISCORD_GUILD_ID,
-  frontendOrigin,
-  clientId: process.env.DISCORD_CLIENT_ID,
-  botToken: process.env.DISCORD_BOT_TOKEN
-});
-
-app.use((error, req, res, next) => {
-  console.error(error);
-
-  if (res.headersSent) {
-    return next(error);
+async function main() {
+  if (!process.env.MINECRAFT_LINK_SECRET) {
+    console.warn('UWAGA: ustaw MINECRAFT_LINK_SECRET w Render oraz ten sam minecraft-link-secret w config.yml pluginu.');
   }
 
-  res.status(500).json({
-    error: 'An unexpected server error occurred.'
+  const response = await fetch(BASE_SERVER_URL, {
+    headers: { 'User-Agent': 'TornadoMC-Minecraft-Link/1.0' },
+    cache: 'no-store'
   });
-});
-
-bot.on('error', (error) => {
-  console.error(
-    'Discord bot error:',
-    error
-  );
-});
-
-async function start() {
-  await initializeDatabase();
-  await initializeWebsiteAdmin(pool);
-
-  console.log(
-    'Neon PostgreSQL connected and schema ready.'
-  );
-
-  const port = Number(
-    process.env.PORT || 3000
-  );
-
-  const server = app.listen(
-    port,
-    () => {
-      console.log(
-        `TornadoMC auth API listening on port ${port}`
-      );
-    }
-  );
-
-  try {
-    await bot.login(
-      process.env.DISCORD_BOT_TOKEN
-    );
-  } catch (error) {
-    console.error(
-      'Discord bot failed to log in:',
-      error
-    );
-
-    server.close();
-
-    await pool.end();
-
-    process.exitCode = 1;
+  if (!response.ok) {
+    throw new Error('Nie udało się pobrać bazowego server.js z GitHub: HTTP ' + response.status);
   }
 
-  let shuttingDown = false;
-
-  async function shutdown() {
-    if (shuttingDown) {
-      return;
-    }
-
-    shuttingDown = true;
-
-    bot.destroy();
-
-    server.close();
-
-    try {
-      await pool.end();
-    } catch (error) {
-      console.error(
-        'Error closing PostgreSQL pool:',
-        error
-      );
-    }
-
-    process.exit(0);
+  const original = await response.text();
+  if (!original.includes("app.post(\n  '/api/auth/register',")) {
+    throw new Error('Pobrany server.js ma nieoczekiwaną zawartość.');
   }
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  const patched = addMinecraftIntegration(original);
+  await fs.writeFile(GENERATED_SERVER_PATH, patched, 'utf8');
+  console.log('TornadoMC: przygotowano backend z łączeniem kont Minecraft.');
+  require(GENERATED_SERVER_PATH);
 }
 
-start().catch(async (error) => {
-  console.error(
-    'Failed to start TornadoMC backend:',
-    error
-  );
-
-  try {
-    await pool.end();
-  } catch {}
-
+main().catch((error) => {
+  console.error('Nie udało się uruchomić backendu TornadoMC:', error);
   process.exit(1);
 });
