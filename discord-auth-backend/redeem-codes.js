@@ -12,6 +12,7 @@
 
 const CODE_PATTERN = /^[A-Z0-9_-]{3,40}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const PLAYER_NAME_PATTERN = /^[A-Za-z0-9_.]{1,32}$/;
 const LEASE_MS = 60 * 1000;
 
 function normalizeCode(value) {
@@ -24,14 +25,93 @@ function normalizeCode(value) {
  */
 function normalizeCommand(value) {
   if (typeof value !== 'string') return { error: 'Podaj komendę serwerową.' };
-  const command = value.trim().replace(/^\/+/, '').trim();
-  if (command.length < 1 || command.length > 200) {
-    return { error: 'Komenda musi mieć od 1 do 200 znaków.' };
+  if (value.length > 4000) return { error: 'Lista komend może mieć maksymalnie 4000 znaków.' };
+
+  const commands = value.split(',').map(item => item.trim().replace(/^\\/+/, '').trim());
+  if (!commands.length || commands.length > 20 || commands.some(item => !item)) {
+    return { error: 'Podaj od 1 do 20 komend, oddzielonych przecinkami.' };
   }
-  if (/[\u0000-\u001f\u007f]/.test(command)) {
-    return { error: 'Komenda nie może zawierać znaków sterujących ani nowych linii.' };
+  if (commands.some(item => item.length > 200)) {
+    return { error: 'Każda komenda może mieć maksymalnie 200 znaków.' };
   }
-  return { command };
+  if (commands.some(item => /[\u0000-\u001f\u007f]/.test(item))) {
+    return { error: 'Komendy nie mogą zawierać znaków sterujących ani nowych linii.' };
+  }
+  return { command: commands.join(', '), commands };
+}
+
+function normalizeExpiresAt(value) {
+  if (value === null || value === undefined || value === '') return { expiresAt: null };
+  const expiresAt = Number(value);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) {
+    return { error: 'Data wygaśnięcia musi być datą z przyszłości.' };
+  }
+  return { expiresAt };
+}
+
+function redemptionError(status, message) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+async function redeemCodeForMinecraft(pool, { code, userId, minecraftUuid, minecraftUsername }) {
+  const client = await pool.connect();
+  let open = false;
+  try {
+    await client.query('BEGIN');
+    open = true;
+
+    const found = await client.query(
+      'SELECT id, code, command, max_uses, uses, enabled, expires_at FROM redeem_codes WHERE code = $1 FOR UPDATE',
+      [normalizeCode(code)]
+    );
+    const row = found.rows[0];
+    if (!row || !row.enabled) throw redemptionError(404, 'Nieprawidłowy lub nieaktywny kod.');
+
+    const now = Date.now();
+    if (row.expires_at !== null && Number(row.expires_at) <= now) {
+      throw redemptionError(410, 'Ten kod już wygasł.');
+    }
+    if (row.max_uses !== null && Number(row.uses) >= Number(row.max_uses)) {
+      throw redemptionError(410, 'Ten kod został już wykorzystany maksymalną liczbę razy.');
+    }
+
+    const claim = await client.query(
+      `INSERT INTO redeem_code_claims (code_id, user_id, created_at)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (code_id, user_id) DO NOTHING
+       RETURNING code_id`,
+      [row.id, userId, now]
+    );
+    if (claim.rowCount === 0) {
+      throw redemptionError(409, 'Ten kod został już przez Ciebie wykorzystany.');
+    }
+
+    const commands = String(row.command || '').split(',').map(item => item.trim()).filter(Boolean);
+    if (!commands.length || commands.length > 20) {
+      throw redemptionError(500, 'Lista komend tego kodu jest nieprawidłowa. Skontaktuj się z administracją.');
+    }
+
+    for (const command of commands) {
+      await client.query(
+        `INSERT INTO redeem_redemptions
+           (code_id, code_text, user_id, minecraft_uuid, minecraft_username, command, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [row.id, row.code, userId, minecraftUuid, minecraftUsername, command, now]
+      );
+    }
+
+    await client.query('UPDATE redeem_codes SET uses = uses + 1 WHERE id = $1', [row.id]);
+    await client.query('COMMIT');
+    open = false;
+    return { code: row.code, commandCount: commands.length };
+  } catch (error) {
+    if (open) await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 function normalizeMaxUses(value) {
@@ -71,6 +151,36 @@ async function initializeRedeemCodes(pool) {
       created_at BIGINT NOT NULL,
       UNIQUE (code_id, user_id)
     );
+
+    ALTER TABLE redeem_codes ADD COLUMN IF NOT EXISTS expires_at BIGINT;
+
+    CREATE TABLE IF NOT EXISTS redeem_code_claims (
+      code_id BIGINT NOT NULL REFERENCES redeem_codes(id) ON DELETE CASCADE,
+      user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at BIGINT NOT NULL,
+      PRIMARY KEY (code_id, user_id)
+    );
+
+    DO $
+    DECLARE unique_name TEXT;
+    BEGIN
+      SELECT conname INTO unique_name
+        FROM pg_constraint
+       WHERE conrelid = 'redeem_redemptions'::regclass
+         AND contype = 'u'
+         AND pg_get_constraintdef(oid) = 'UNIQUE (code_id, user_id)'
+       LIMIT 1;
+      IF unique_name IS NOT NULL THEN
+        EXECUTE format('ALTER TABLE redeem_redemptions DROP CONSTRAINT %I', unique_name);
+      END IF;
+    END $;
+
+    INSERT INTO redeem_code_claims (code_id, user_id, created_at)
+    SELECT code_id, user_id, MIN(created_at)
+      FROM redeem_redemptions
+     WHERE code_id IS NOT NULL
+     GROUP BY code_id, user_id
+    ON CONFLICT (code_id, user_id) DO NOTHING;
 
     CREATE INDEX IF NOT EXISTS redeem_redemptions_delivery
       ON redeem_redemptions(minecraft_uuid, status);
@@ -146,6 +256,59 @@ function attachRedeemPluginRoutes(app, { pool, rateLimit, timingSafeEqualText })
 
       res.json({ commands });
     } catch (error) {
+      next(error);
+    }
+  });
+
+  // Komenda /kod w Minecraft: realizacja kodu bez sesji przeglądarki,
+  // ale wyłącznie z autoryzowanego pluginu i po UUID połączonym ze stroną.
+  const gameRedeemLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 12,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false
+  });
+
+  app.post('/api/minecraft/redeem-code', gameRedeemLimiter, async (req, res, next) => {
+    try {
+      if (!pluginAuthorized(req, res)) return;
+
+      const code = normalizeCode(req.body && req.body.code);
+      const uuid = typeof (req.body && req.body.uuid) === 'string'
+        ? req.body.uuid.trim().toLowerCase()
+        : '';
+      const username = typeof (req.body && req.body.username) === 'string'
+        ? req.body.username.trim()
+        : '';
+
+      if (!CODE_PATTERN.test(code)) {
+        return res.status(400).json({ error: 'Wpisz poprawny kod (3-40 znaków).' });
+      }
+      if (!UUID_PATTERN.test(uuid) || !PLAYER_NAME_PATTERN.test(username)) {
+        return res.status(400).json({ error: 'Nie udało się rozpoznać konta Minecraft.' });
+      }
+
+      const account = await pool.query(
+        'SELECT id, minecraft_uuid, minecraft_username FROM users WHERE minecraft_uuid = $1 LIMIT 1',
+        [uuid]
+      );
+      const user = account.rows[0];
+      if (!user || !user.minecraft_username) {
+        return res.status(404).json({ error: 'Najpierw połącz konto Minecraft ze stroną przez /strona.' });
+      }
+
+      const result = await redeemCodeForMinecraft(pool, {
+        code,
+        userId: user.id,
+        minecraftUuid: user.minecraft_uuid,
+        minecraftUsername: user.minecraft_username
+      });
+      res.status(201).json({
+        ok: true,
+        message: `Kod przyjęty! Wykonuję ${result.commandCount} komend(y).`
+      });
+    } catch (error) {
+      if (error && error.status) return res.status(error.status).json({ error: error.message });
       next(error);
     }
   });
@@ -241,54 +404,22 @@ function attachRedeemUserRoutes(app, { pool, rateLimit, requireUser, requireCsrf
         return res.status(400).json({ error: 'Niepoprawny format kodu.' });
       }
 
-      client = await pool.connect();
-      await client.query('BEGIN');
-
-      const found = await client.query(
-        'SELECT id, code, command, max_uses, uses, enabled FROM redeem_codes WHERE code = $1 FOR UPDATE',
-        [code]
-      );
-      const row = found.rows[0];
-
-      if (!row || !row.enabled) {
-        await client.query('ROLLBACK');
-        registerFailure(userId);
-        return res.status(404).json({ error: 'Nieprawidłowy lub nieaktywny kod.' });
-      }
-
-      if (row.max_uses !== null && row.uses >= row.max_uses) {
-        await client.query('ROLLBACK');
-        return res.status(410).json({ error: 'Ten kod został już wykorzystany maksymalną liczbę razy.' });
-      }
-
-      const already = await client.query(
-        'SELECT 1 FROM redeem_redemptions WHERE code_id = $1 AND user_id = $2',
-        [row.id, req.user.id]
-      );
-      if (already.rowCount > 0) {
-        await client.query('ROLLBACK');
-        return res.status(409).json({ error: 'Ten kod został już przez Ciebie wykorzystany.' });
-      }
-
-      await client.query(
-        `INSERT INTO redeem_redemptions
-           (code_id, code_text, user_id, minecraft_uuid, minecraft_username, command, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [row.id, row.code, req.user.id, req.user.minecraft_uuid,
-         req.user.minecraft_username, row.command, Date.now()]
-      );
-      await client.query('UPDATE redeem_codes SET uses = uses + 1 WHERE id = $1', [row.id]);
-      await client.query('COMMIT');
+      const result = await redeemCodeForMinecraft(pool, {
+        code,
+        userId: req.user.id,
+        minecraftUuid: req.user.minecraft_uuid,
+        minecraftUsername: req.user.minecraft_username
+      });
 
       res.status(201).json({
         ok: true,
-        message: 'Kod zrealizowany! Nagroda zostanie przyznana na serwerze w ciągu kilkunastu sekund (musisz być online).'
+        message: result.commandCount > 1
+          ? `Kod zrealizowany! Serwer wykona ${result.commandCount} komendy po Twoim wejściu.`
+          : 'Kod zrealizowany! Nagroda zostanie przyznana na serwerze, gdy będziesz online.'
       });
     } catch (error) {
-      if (client) await client.query('ROLLBACK').catch(() => {});
+      if (error && error.status) return res.status(error.status).json({ error: error.message });
       next(error);
-    } finally {
-      if (client) client.release();
     }
   });
 
@@ -325,5 +456,7 @@ module.exports = {
   normalizeCode,
   normalizeCommand,
   normalizeMaxUses,
+  normalizeExpiresAt,
+  redeemCodeForMinecraft,
   CODE_PATTERN
 };
