@@ -527,7 +527,7 @@
     const redemptions = Array.isArray(data.redemptions) ? data.redemptions : [];
 
     if (codes.length === 0) {
-      emptyRow(redeemCodeRows, 'Brak kodów. Dodaj pierwszy powyżej.', 5);
+      emptyRow(redeemCodeRows, 'Brak kodów. Dodaj pierwszy powyżej.', 6);
     } else {
       redeemCodeRows.replaceChildren();
       for (const item of codes) {
@@ -538,11 +538,14 @@
         commandCell.appendChild(code);
 
         const limit = item.maxUses === null ? '∞' : String(item.maxUses);
+        const expired = item.expiresAt !== null && Number(item.expiresAt) <= Date.now();
+        const active = Boolean(item.enabled) && !expired;
         row.append(
           makeCell(item.code),
           commandCell,
           makeCell(item.uses + ' / ' + limit),
-          pillCell(item.enabled ? 'Aktywny' : 'Wyłączony', item.enabled ? 'ok' : 'warn')
+          makeCell(item.expiresAt ? formatDate(item.expiresAt) : 'Bezterminowy'),
+          pillCell(expired ? 'Wygasł' : active ? 'Aktywny' : 'Wyłączony', expired ? 'bad' : active ? 'ok' : 'warn')
         );
 
         const actions = document.createElement('td');
@@ -588,6 +591,8 @@
     const form = event.currentTarget;
     const button = form.querySelector('button[type="submit"]');
     const maxRaw = $('#redeem-max').value.trim();
+    const expiresRaw = $('#redeem-expires').value;
+    const expiresAt = expiresRaw ? new Date(expiresRaw).getTime() : null;
 
     button.disabled = true;
     try {
@@ -597,7 +602,8 @@
         body: JSON.stringify({
           code: $('#redeem-code').value.trim(),
           command: $('#redeem-command').value.trim(),
-          maxUses: maxRaw === '' ? null : Number(maxRaw)
+          maxUses: maxRaw === '' ? null : Number(maxRaw),
+          expiresAt
         })
       });
       form.reset();
