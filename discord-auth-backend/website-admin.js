@@ -6,6 +6,7 @@ const {
   normalizeCode,
   normalizeCommand,
   normalizeMaxUses,
+  normalizeExpiresAt,
   CODE_PATTERN
 } = require('./redeem-codes');
 const multer = require('multer');
@@ -1314,6 +1315,7 @@ function attachWebsiteAdminRoutes(app, options) {
       maxUses: row.max_uses === null ? null : Number(row.max_uses),
       uses: Number(row.uses),
       enabled: Boolean(row.enabled),
+      expiresAt: row.expires_at === null || row.expires_at === undefined ? null : Number(row.expires_at),
       createdAt: Number(row.created_at)
     };
   }
@@ -1322,7 +1324,7 @@ function attachWebsiteAdminRoutes(app, options) {
     try {
       const [codes, redemptions] = await Promise.all([
         pool.query(
-          `SELECT id, code, command, max_uses, uses, enabled, created_at
+          `SELECT id, code, command, max_uses, uses, enabled, expires_at, created_at
              FROM redeem_codes ORDER BY id DESC LIMIT 500`
         ),
         pool.query(
@@ -1360,14 +1362,16 @@ function attachWebsiteAdminRoutes(app, options) {
       if (command.error) return res.status(400).json({ error: command.error });
       const maxUses = normalizeMaxUses(req.body.maxUses);
       if (maxUses.error) return res.status(400).json({ error: maxUses.error });
+      const expiresAt = normalizeExpiresAt(req.body.expiresAt);
+      if (expiresAt.error) return res.status(400).json({ error: expiresAt.error });
 
       let result;
       try {
         result = await pool.query(
-          `INSERT INTO redeem_codes (code, command, max_uses, enabled, created_by, created_at)
-           VALUES ($1, $2, $3, TRUE, $4, $5)
-           RETURNING id, code, command, max_uses, uses, enabled, created_at`,
-          [code, command.command, maxUses.maxUses, req.adminAccount.id, Date.now()]
+          `INSERT INTO redeem_codes (code, command, max_uses, expires_at, enabled, created_by, created_at)
+           VALUES ($1, $2, $3, $4, TRUE, $5, $6)
+           RETURNING id, code, command, max_uses, uses, enabled, expires_at, created_at`,
+          [code, command.command, maxUses.maxUses, expiresAt.expiresAt, req.adminAccount.id, Date.now()]
         );
       } catch (error) {
         if (error && error.code === '23505') {
@@ -1376,7 +1380,10 @@ function attachWebsiteAdminRoutes(app, options) {
         throw error;
       }
 
-      await writeAudit(req, null, 'Dodano kod nagrody', `${code} -> ${command.command}`);
+      await writeAudit(
+        req, null, 'Dodano kod nagrody',
+        `${code} -> ${command.command} | wygasa: ${expiresAt.expiresAt ? new Date(expiresAt.expiresAt).toISOString() : 'nigdy'}`
+      );
       res.status(201).json({ ok: true, code: publicRedeemCode(result.rows[0]) });
     } catch (error) {
       next(error);
@@ -1392,7 +1399,7 @@ function attachWebsiteAdminRoutes(app, options) {
 
       const result = await pool.query(
         `UPDATE redeem_codes SET enabled = $2 WHERE id = $1
-         RETURNING id, code, command, max_uses, uses, enabled, created_at`,
+         RETURNING id, code, command, max_uses, uses, enabled, expires_at, created_at`,
         [id, req.body.enabled]
       );
       if (result.rowCount === 0) {
