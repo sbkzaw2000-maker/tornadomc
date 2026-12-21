@@ -569,7 +569,7 @@
       <div class="panel-head">
         <div>
           <h2>Kody nagród (Minecraft)</h2>
-          <p class="small">Gracz wpisuje kod na stronie <strong>redeem-code.html</strong>, a plugin wykonuje komendę na serwerze. W komendzie użyj <code>{player}</code> (nick gracza) lub <code>{uuid}</code>, np. <code>give {player} diamond 5</code>.</p>
+          <p class="small">Gracz może odebrać kod na stronie <strong>redeem-code.html</strong> albo w grze komendą <code>/kod &lt;kod&gt;</code>. W polu komend możesz podać kilka poleceń oddzielonych przecinkami. Użyj <code>{player}</code> lub <code>{uuid}</code>, np. <code>give {player} diamond 5, eco give {player} 5000</code>.</p>
         </div>
         <button id="redeem-reload" class="tc-button" type="button">Odśwież</button>
       </div>
@@ -579,12 +579,15 @@
           <input id="redeem-code" type="text" required minlength="3" maxlength="40"
             pattern="[A-Za-z0-9_-]{3,40}" placeholder="np. START2026">
         </label>
-        <label class="redeem-wide">Komenda wykonywana na serwerze
-          <input id="redeem-command" type="text" required maxlength="200"
-            placeholder="give {player} diamond 5">
+        <label class="redeem-wide">Komendy wykonywane na serwerze (oddziel przecinkami)
+          <input id="redeem-command" type="text" required maxlength="4000"
+            placeholder="give {player} diamond 5, eco give {player} 5000">
         </label>
         <label>Limit użyć
           <input id="redeem-max" type="number" min="1" max="1000000" step="1" placeholder="bez limitu">
+        </label>
+        <label>Wygaśnięcie kodu (opcjonalne)
+          <input id="redeem-expires" type="datetime-local">
         </label>
         <button class="tc-button tc-primary" type="submit">Dodaj kod</button>
       </form>
@@ -593,10 +596,10 @@
       <div class="table-wrap" style="margin-top:12px">
         <table>
           <thead>
-            <tr><th>Kod</th><th>Komenda</th><th>Użycia</th><th>Status</th><th>Akcja</th></tr>
+            <tr><th>Kod</th><th>Komendy</th><th>Użycia</th><th>Wygasa</th><th>Status</th><th>Akcja</th></tr>
           </thead>
           <tbody id="redeem-code-rows">
-            <tr><td class="empty-cell" colspan="5">Ładowanie…</td></tr>
+            <tr><td class="empty-cell" colspan="6">Ładowanie…</td></tr>
           </tbody>
         </table>
       </div>
@@ -640,7 +643,7 @@
 <script src="./discord-auth-backend/auth-config.js?v=20261206-tornadomc-config"></script>
 <script src="./site-maintenance.js?v=20261206-tornadomc-ids" defer></script>
 <script src="./discord-auth-backend/auth-widget.js?v=20261212-redeem-link" defer></script>
-<script src="./admin-panel.js?v=20261212-redeem-codes" defer></script>
+<script src="./admin-panel.js?v=20261221-kod-expiry" defer></script>
 
 </body>
 </html>
