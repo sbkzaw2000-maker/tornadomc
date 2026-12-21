@@ -27,7 +27,7 @@ function normalizeCommand(value) {
   if (typeof value !== 'string') return { error: 'Podaj komendę serwerową.' };
   if (value.length > 4000) return { error: 'Lista komend może mieć maksymalnie 4000 znaków.' };
 
-  const commands = value.split(',').map(item => item.trim().replace(/^\\/+/, '').trim());
+  const commands = value.split(',').map(item => item.trim().replace(/^[/]+/, '').trim());
   if (!commands.length || commands.length > 20 || commands.some(item => !item)) {
     return { error: 'Podaj od 1 do 20 komend, oddzielonych przecinkami.' };
   }
@@ -161,19 +161,8 @@ async function initializeRedeemCodes(pool) {
       PRIMARY KEY (code_id, user_id)
     );
 
-    DO $
-    DECLARE unique_name TEXT;
-    BEGIN
-      SELECT conname INTO unique_name
-        FROM pg_constraint
-       WHERE conrelid = 'redeem_redemptions'::regclass
-         AND contype = 'u'
-         AND pg_get_constraintdef(oid) = 'UNIQUE (code_id, user_id)'
-       LIMIT 1;
-      IF unique_name IS NOT NULL THEN
-        EXECUTE format('ALTER TABLE redeem_redemptions DROP CONSTRAINT %I', unique_name);
-      END IF;
-    END $;
+    ALTER TABLE redeem_redemptions
+      DROP CONSTRAINT IF EXISTS redeem_redemptions_code_id_user_id_key;
 
     INSERT INTO redeem_code_claims (code_id, user_id, created_at)
     SELECT code_id, user_id, MIN(created_at)
@@ -289,11 +278,11 @@ function attachRedeemPluginRoutes(app, { pool, rateLimit, timingSafeEqualText })
       }
 
       const account = await pool.query(
-        'SELECT id, minecraft_uuid, minecraft_username FROM users WHERE minecraft_uuid = $1 LIMIT 1',
+        'SELECT id, minecraft_uuid FROM users WHERE minecraft_uuid = $1 LIMIT 1',
         [uuid]
       );
       const user = account.rows[0];
-      if (!user || !user.minecraft_username) {
+      if (!user) {
         return res.status(404).json({ error: 'Najpierw połącz konto Minecraft ze stroną przez /strona.' });
       }
 
@@ -301,7 +290,7 @@ function attachRedeemPluginRoutes(app, { pool, rateLimit, timingSafeEqualText })
         code,
         userId: user.id,
         minecraftUuid: user.minecraft_uuid,
-        minecraftUsername: user.minecraft_username
+        minecraftUsername: username
       });
       res.status(201).json({
         ok: true,
@@ -382,7 +371,6 @@ function attachRedeemUserRoutes(app, { pool, rateLimit, requireUser, requireCsrf
   }
 
   app.post('/api/redeem-code', ipLimiter, requireCsrf, requireUser, async (req, res, next) => {
-    let client;
     try {
       const userId = String(req.user.id);
 
