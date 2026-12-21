@@ -1035,7 +1035,7 @@
         </a>
 
         <a class="tc-account-tickets-link tc-account-redeem-link" href="./redeem-code.html">
-          <span>redeem-code</span>
+          <span>Obbierz kod</span>
           <span aria-hidden="true">→</span>
         </a>
 
