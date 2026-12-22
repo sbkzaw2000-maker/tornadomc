@@ -144,6 +144,23 @@ async function initializeWebsiteAdmin(pool) {
       created_at BIGINT NOT NULL
     );
 
+    -- Kolejka zdarzeń dla osobnego bota TornadoMC hostowanego na Pterodactyl.
+    -- Bez FK do tickets, aby zdarzenie usunięcia ticketa nie zniknęło razem z ticketem.
+    CREATE TABLE IF NOT EXISTS ticket_notification_events (
+      id BIGSERIAL PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      ticket_id BIGINT,
+      payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at BIGINT NOT NULL,
+      claimed_at BIGINT,
+      claimed_by TEXT,
+      delivered_at BIGINT,
+      attempts INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE INDEX IF NOT EXISTS ticket_notification_pending
+      ON ticket_notification_events (id)
+      WHERE delivered_at IS NULL;
 
     CREATE INDEX IF NOT EXISTS tickets_user_updated
       ON tickets(user_id, updated_at DESC);
@@ -198,8 +215,101 @@ function attachWebsiteAdminRoutes(app, options) {
     guildId,
     frontendOrigin,
     clientId,
-    botToken
+    botToken,
+    ticketBotSecret = ''
   } = options;
+
+  async function queueTicketEvent(queryable, eventType, ticketId, payload) {
+    await queryable.query(
+      `INSERT INTO ticket_notification_events
+       (event_type, ticket_id, payload, created_at)
+       VALUES ($1, $2, $3::jsonb, $4)`,
+      [eventType, ticketId || null, JSON.stringify(payload || {}), Date.now()]
+    );
+  }
+
+  function verifyTicketBot(req, res) {
+    if (!ticketBotSecret) {
+      res.status(503).json({ error: 'Integracja powiadomień ticketów nie jest skonfigurowana.' });
+      return false;
+    }
+    if (!safeEqual(req.get('x-ticket-bot-key'), ticketBotSecret)) {
+      res.status(403).json({ error: 'Nieprawidłowy klucz bota ticketów.' });
+      return false;
+    }
+    return true;
+  }
+
+  // Bot na Pterodactyl pobiera zdarzenia z kolejki i potwierdza ich wysłanie na Discord.
+  app.post('/api/bot/ticket-events/claim', async (req, res, next) => {
+    if (!verifyTicketBot(req, res)) return;
+    const workerId = typeof req.body.workerId === 'string' ? req.body.workerId.trim().slice(0, 100) : '';
+    if (!workerId) return res.status(400).json({ error: 'Brakuje workerId.' });
+
+    let client;
+    try {
+      client = await pool.connect();
+      await client.query('BEGIN');
+      const now = Date.now();
+      const claimed = await client.query(
+        `SELECT id, event_type, ticket_id, payload, created_at
+         FROM ticket_notification_events
+         WHERE delivered_at IS NULL
+           AND (claimed_at IS NULL OR claimed_at < $1)
+         ORDER BY id ASC
+         LIMIT 10
+         FOR UPDATE SKIP LOCKED`,
+        [now - 60 * 1000]
+      );
+      const ids = claimed.rows.map(row => String(row.id));
+      if (ids.length) {
+        await client.query(
+          `UPDATE ticket_notification_events
+           SET claimed_at = $1, claimed_by = $2, attempts = attempts + 1
+           WHERE id = ANY($3::bigint[])`,
+          [now, workerId, ids]
+        );
+      }
+      await client.query('COMMIT');
+      res.setHeader('Cache-Control', 'no-store, max-age=0');
+      res.json({
+        events: claimed.rows.map(row => ({
+          id: String(row.id),
+          type: row.event_type,
+          ticketId: row.ticket_id === null ? null : String(row.ticket_id),
+          payload: row.payload || {},
+          createdAt: Number(row.created_at)
+        }))
+      });
+    } catch (error) {
+      if (client) await client.query('ROLLBACK').catch(() => {});
+      next(error);
+    } finally {
+      if (client) client.release();
+    }
+  });
+
+  app.post('/api/bot/ticket-events/:eventId/ack', async (req, res, next) => {
+    if (!verifyTicketBot(req, res)) return;
+    const eventId = String(req.params.eventId || '');
+    const workerId = typeof req.body.workerId === 'string' ? req.body.workerId.trim().slice(0, 100) : '';
+    if (!/^\d{1,18}$/.test(eventId) || !workerId) {
+      return res.status(400).json({ error: 'Nieprawidłowe ID zdarzenia lub workerId.' });
+    }
+    try {
+      const result = await pool.query(
+        `UPDATE ticket_notification_events
+         SET delivered_at = $1, claimed_at = NULL, claimed_by = NULL
+         WHERE id = $2 AND claimed_by = $3 AND delivered_at IS NULL
+         RETURNING id`,
+        [Date.now(), eventId, workerId]
+      );
+      if (!result.rowCount) return res.status(409).json({ error: 'Zdarzenie nie jest przypisane do tego procesu lub zostało już obsłużone.' });
+      res.json({ ok: true });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   if (!/^\d{17,20}$/.test(String(adminRoleId || ''))) {
     throw new Error('Niepoprawne ADMIN_ROLE_ID.');
@@ -381,7 +491,7 @@ function attachWebsiteAdminRoutes(app, options) {
       }
 
       const result = await pool.query(
-        'SELECT id, email FROM users WHERE id = $1',
+        'SELECT id, email, discord_id, discord_username, discord_global_name FROM users WHERE id = $1',
         [req.authSession.user_id]
       );
       req.ticketUser = result.rows[0] || null;
@@ -426,6 +536,12 @@ function attachWebsiteAdminRoutes(app, options) {
       return null;
     }
     return name;
+  }
+
+  function ticketUserDisplayName(user) {
+    return cleanDiscordName(user && user.discord_global_name, user && user.discord_id)
+      || cleanDiscordName(user && user.discord_username, user && user.discord_id)
+      || 'Użytkownik TornadoMC';
   }
 
   async function resolveDiscordName(row) {
@@ -664,6 +780,11 @@ function attachWebsiteAdminRoutes(app, options) {
         [ticketId, req.ticketUser.id, req.ticketUser.email, message || 'Dodano załączniki.', now]
       );
       await saveTicketAttachments(client, ticketId, messageResult.rows[0].id, files);
+      await queueTicketEvent(client, 'ticket_created', ticketId, {
+        subject,
+        username: ticketUserDisplayName(req.ticketUser),
+        message: (message || 'Dodano załączniki.').slice(0, 1000)
+      });
       await client.query('COMMIT');
       res.status(201).json({ ok: true, ticketId: String(ticketId) });
     } catch (error) {
@@ -744,7 +865,7 @@ function attachWebsiteAdminRoutes(app, options) {
       client = await pool.connect();
       await client.query('BEGIN');
       const found = await client.query(
-        'SELECT id FROM tickets WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        'SELECT id, subject FROM tickets WHERE id = $1 AND user_id = $2 FOR UPDATE',
         [ticketId, req.ticketUser.id]
       );
       if (!found.rowCount) {
@@ -765,6 +886,11 @@ function attachWebsiteAdminRoutes(app, options) {
          WHERE id = $2`,
         [now, ticketId]
       );
+      await queueTicketEvent(client, 'ticket_user_reply', ticketId, {
+        subject: found.rows[0].subject,
+        username: ticketUserDisplayName(req.ticketUser),
+        message: (message || 'Dodano załączniki.').slice(0, 1000)
+      });
       await client.query('COMMIT');
       res.json({ ok: true });
     } catch (error) {
@@ -781,10 +907,14 @@ function attachWebsiteAdminRoutes(app, options) {
     try {
       const result = await pool.query(
         `UPDATE tickets SET status = 'closed', needs_admin_reply = FALSE, updated_at = $1
-         WHERE id = $2 AND user_id = $3 RETURNING id`,
+         WHERE id = $2 AND user_id = $3 RETURNING id, subject`,
         [Date.now(), ticketId, req.ticketUser.id]
       );
       if (!result.rowCount) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
+      await queueTicketEvent(pool, 'ticket_user_closed', ticketId, {
+        subject: result.rows[0].subject,
+        username: ticketUserDisplayName(req.ticketUser)
+      });
       res.json({ ok: true, status: 'closed' });
     } catch (error) {
       next(error);
@@ -1125,7 +1255,12 @@ function attachWebsiteAdminRoutes(app, options) {
     try {
       client = await pool.connect();
       await client.query('BEGIN');
-      const found = await client.query('SELECT id FROM tickets WHERE id = $1 FOR UPDATE', [ticketId]);
+      const found = await client.query(
+        `SELECT t.id, t.subject, u.discord_id, u.discord_username, u.discord_global_name
+         FROM tickets t JOIN users u ON u.id = t.user_id
+         WHERE t.id = $1 FOR UPDATE OF t`,
+        [ticketId]
+      );
       if (!found.rowCount) {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
@@ -1150,6 +1285,12 @@ function attachWebsiteAdminRoutes(app, options) {
          WHERE id = $2`,
         [now, ticketId]
       );
+      await queueTicketEvent(client, 'ticket_staff_reply', ticketId, {
+        subject: found.rows[0].subject,
+        username: ticketUserDisplayName(found.rows[0]),
+        actor: (req.adminMember && (req.adminMember.displayName || req.adminMember.user.username)) || 'Obsługa TornadoMC',
+        message: (message || 'Dodano załączniki.').slice(0, 1000)
+      });
       await client.query('COMMIT');
       if (!req.isTicketStaffOnly) await writeAudit(req, null, `Odpowiedziano na ticket #${ticketId}`, message.slice(0, 180));
       res.json({ ok: true });
@@ -1169,6 +1310,14 @@ function attachWebsiteAdminRoutes(app, options) {
       return res.status(400).json({ error: 'Nieprawidłowy status ticketa.' });
     }
     try {
+      const ticketInfo = await pool.query(
+        `SELECT t.id, t.subject, u.discord_id, u.discord_username, u.discord_global_name
+         FROM tickets t JOIN users u ON u.id = t.user_id
+         WHERE t.id = $1`,
+        [ticketId]
+      );
+      if (!ticketInfo.rowCount) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
+
       const result = await pool.query(
         `UPDATE tickets t
          SET status = $1,
@@ -1185,6 +1334,12 @@ function attachWebsiteAdminRoutes(app, options) {
         [status, Date.now(), ticketId]
       );
       if (!result.rowCount) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
+      await queueTicketEvent(pool, 'ticket_status_changed', ticketId, {
+        subject: ticketInfo.rows[0].subject,
+        username: ticketUserDisplayName(ticketInfo.rows[0]),
+        actor: (req.adminMember && (req.adminMember.displayName || req.adminMember.user.username)) || 'Obsługa TornadoMC',
+        status
+      });
       if (!req.isTicketStaffOnly) await writeAudit(req, null, status === 'closed'
         ? `Zamknięto ticket #${ticketId}`
         : `Ponownie otwarto ticket #${ticketId}`, null);
@@ -1206,7 +1361,9 @@ function attachWebsiteAdminRoutes(app, options) {
       await client.query('BEGIN');
 
       const found = await client.query(
-        'SELECT id, user_id, subject FROM tickets WHERE id = $1 FOR UPDATE',
+        `SELECT t.id, t.user_id, t.subject, u.discord_id, u.discord_username, u.discord_global_name
+         FROM tickets t JOIN users u ON u.id = t.user_id
+         WHERE t.id = $1 FOR UPDATE OF t`,
         [ticketId]
       );
 
@@ -1216,6 +1373,10 @@ function attachWebsiteAdminRoutes(app, options) {
       }
 
       const ticket = found.rows[0];
+      await queueTicketEvent(client, 'ticket_deleted', ticketId, {
+        subject: ticket.subject,
+        username: ticketUserDisplayName(ticket)
+      });
       await client.query('DELETE FROM tickets WHERE id = $1', [ticketId]);
 
       // Historia wiadomości zostaje usunięta automatycznie przez ON DELETE CASCADE.
