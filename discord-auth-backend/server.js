@@ -1234,7 +1234,9 @@ attachWebsiteAdminRoutes(app, {
   guildId: process.env.DISCORD_GUILD_ID,
   frontendOrigin,
   clientId: process.env.DISCORD_CLIENT_ID,
-  botToken: process.env.DISCORD_BOT_TOKEN
+  botToken: process.env.DISCORD_BOT_TOKEN,
+  // Wspólny sekret Render <-> bot hostowany na Pterodactyl.
+  ticketBotSecret: process.env.TICKET_BOT_SECRET || ''
 });
 
 app.use((error, req, res, next) => {
