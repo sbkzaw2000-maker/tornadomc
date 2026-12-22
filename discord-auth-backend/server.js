@@ -394,6 +394,11 @@ attachRedeemPluginRoutes(app, { pool, rateLimit, timingSafeEqualText });
 
 // Sesje są przechowywane w Neon PostgreSQL.
 app.use('/api', async (req, res, next) => {
+  // Bot Pterodactyl używa własnego klucza API; nie twórz dla niego anonimowej sesji przy każdym pollingu.
+  if (req.path.startsWith('/bot/ticket-events/')) {
+    return next();
+  }
+
   try {
     const token = readCookie(
       req,
