@@ -254,7 +254,8 @@ function attachWebsiteAdminRoutes(app, options) {
       const claimed = await client.query(
         `SELECT id, event_type, ticket_id, payload, created_at
          FROM ticket_notification_events
-         WHERE delivered_at IS NULL
+         WHERE event_type = 'ticket_created'
+           AND delivered_at IS NULL
            AND (claimed_at IS NULL OR claimed_at < $1)
          ORDER BY id ASC
          LIMIT 10
@@ -886,11 +887,6 @@ function attachWebsiteAdminRoutes(app, options) {
          WHERE id = $2`,
         [now, ticketId]
       );
-      await queueTicketEvent(client, 'ticket_user_reply', ticketId, {
-        subject: found.rows[0].subject,
-        username: ticketUserDisplayName(req.ticketUser),
-        message: (message || 'Dodano załączniki.').slice(0, 1000)
-      });
       await client.query('COMMIT');
       res.json({ ok: true });
     } catch (error) {
@@ -911,10 +907,6 @@ function attachWebsiteAdminRoutes(app, options) {
         [Date.now(), ticketId, req.ticketUser.id]
       );
       if (!result.rowCount) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
-      await queueTicketEvent(pool, 'ticket_user_closed', ticketId, {
-        subject: result.rows[0].subject,
-        username: ticketUserDisplayName(req.ticketUser)
-      });
       res.json({ ok: true, status: 'closed' });
     } catch (error) {
       next(error);
@@ -1285,12 +1277,6 @@ function attachWebsiteAdminRoutes(app, options) {
          WHERE id = $2`,
         [now, ticketId]
       );
-      await queueTicketEvent(client, 'ticket_staff_reply', ticketId, {
-        subject: found.rows[0].subject,
-        username: ticketUserDisplayName(found.rows[0]),
-        actor: (req.adminMember && (req.adminMember.displayName || req.adminMember.user.username)) || 'Obsługa TornadoMC',
-        message: (message || 'Dodano załączniki.').slice(0, 1000)
-      });
       await client.query('COMMIT');
       if (!req.isTicketStaffOnly) await writeAudit(req, null, `Odpowiedziano na ticket #${ticketId}`, message.slice(0, 180));
       res.json({ ok: true });
@@ -1334,12 +1320,6 @@ function attachWebsiteAdminRoutes(app, options) {
         [status, Date.now(), ticketId]
       );
       if (!result.rowCount) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
-      await queueTicketEvent(pool, 'ticket_status_changed', ticketId, {
-        subject: ticketInfo.rows[0].subject,
-        username: ticketUserDisplayName(ticketInfo.rows[0]),
-        actor: (req.adminMember && (req.adminMember.displayName || req.adminMember.user.username)) || 'Obsługa TornadoMC',
-        status
-      });
       if (!req.isTicketStaffOnly) await writeAudit(req, null, status === 'closed'
         ? `Zamknięto ticket #${ticketId}`
         : `Ponownie otwarto ticket #${ticketId}`, null);
@@ -1373,10 +1353,6 @@ function attachWebsiteAdminRoutes(app, options) {
       }
 
       const ticket = found.rows[0];
-      await queueTicketEvent(client, 'ticket_deleted', ticketId, {
-        subject: ticket.subject,
-        username: ticketUserDisplayName(ticket)
-      });
       await client.query('DELETE FROM tickets WHERE id = $1', [ticketId]);
 
       // Historia wiadomości zostaje usunięta automatycznie przez ON DELETE CASCADE.
