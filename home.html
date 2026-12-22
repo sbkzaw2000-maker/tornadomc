@@ -92,17 +92,17 @@
       </div>
     </section>
   </main>
-  <footer>© 2026 TornadoMC. Wszystkie prawa zastrzeżone. <span style="color:var(--cyan)">TORNADOMC.PL</span></footer>
+  <footer>© 2026 TornadoMC. Wszystkie prawa zastrzeżone. <span style="color:var(--cyan)">TORNADOMC.PL</span><br><p style="color: blue">Strona tworzona przez Sebbeek</p></footer>
 
 <script>
   const copyIpButton = document.querySelector('[data-copy-ip]');
   const copyStatus = document.getElementById('copy-status');
   copyIpButton.addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText('tornadomc.pl');
-      copyStatus.textContent = 'Adres TORNADOMC.PL został skopiowany!';
+      await navigator.clipboard.writeText('tornadomc.6mc.pl');
+      copyStatus.textContent = 'Adres tornadomc.6mc.pl został skopiowany!';
     } catch (error) {
-      copyStatus.textContent = 'Skopiuj adres ręcznie: TORNADOMC.PL';
+      copyStatus.textContent = 'Skopiuj adres ręcznie: tornadomc.6mc.pl';
     }
   });
 </script>
