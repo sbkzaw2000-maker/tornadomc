@@ -13,8 +13,12 @@ const multer = require('multer');
 const {
   REST,
   Routes,
-  Events
+  Events,
+  EmbedBuilder
 } = require('discord.js');
+
+const TICKET_LOG_CHANNEL_ID = '1521830389641908326';
+const TICKET_STAFF_PANEL_URL = 'https://sbkzaw2000-maker.github.io/tornadomc/ticket-staff.html';
 
 const MAX_TICKET_FILES = 5;
 const MAX_TICKET_FILE_SIZE = 5 * 1024 * 1024;
@@ -144,24 +148,6 @@ async function initializeWebsiteAdmin(pool) {
       created_at BIGINT NOT NULL
     );
 
-    -- Kolejka zdarzeń dla osobnego bota TornadoMC hostowanego na Pterodactyl.
-    -- Bez FK do tickets, aby zdarzenie usunięcia ticketa nie zniknęło razem z ticketem.
-    CREATE TABLE IF NOT EXISTS ticket_notification_events (
-      id BIGSERIAL PRIMARY KEY,
-      event_type TEXT NOT NULL,
-      ticket_id BIGINT,
-      payload JSONB NOT NULL DEFAULT '{}'::jsonb,
-      created_at BIGINT NOT NULL,
-      claimed_at BIGINT,
-      claimed_by TEXT,
-      delivered_at BIGINT,
-      attempts INTEGER NOT NULL DEFAULT 0
-    );
-
-    CREATE INDEX IF NOT EXISTS ticket_notification_pending
-      ON ticket_notification_events (id)
-      WHERE delivered_at IS NULL;
-
     CREATE INDEX IF NOT EXISTS tickets_user_updated
       ON tickets(user_id, updated_at DESC);
     CREATE INDEX IF NOT EXISTS tickets_needs_admin_reply
@@ -215,102 +201,48 @@ function attachWebsiteAdminRoutes(app, options) {
     guildId,
     frontendOrigin,
     clientId,
-    botToken,
-    ticketBotSecret = ''
+    botToken
   } = options;
 
-  async function queueTicketEvent(queryable, eventType, ticketId, payload) {
-    await queryable.query(
-      `INSERT INTO ticket_notification_events
-       (event_type, ticket_id, payload, created_at)
-       VALUES ($1, $2, $3::jsonb, $4)`,
-      [eventType, ticketId || null, JSON.stringify(payload || {}), Date.now()]
-    );
-  }
-
-  function verifyTicketBot(req, res) {
-    if (!ticketBotSecret) {
-      res.status(503).json({ error: 'Integracja powiadomień ticketów nie jest skonfigurowana.' });
-      return false;
-    }
-    if (!safeEqual(req.get('x-ticket-bot-key'), ticketBotSecret)) {
-      res.status(403).json({ error: 'Nieprawidłowy klucz bota ticketów.' });
-      return false;
-    }
-    return true;
-  }
-
-  // Bot na Pterodactyl pobiera zdarzenia z kolejki i potwierdza ich wysłanie na Discord.
-  app.post('/api/bot/ticket-events/claim', async (req, res, next) => {
-    if (!verifyTicketBot(req, res)) return;
-    const workerId = typeof req.body.workerId === 'string' ? req.body.workerId.trim().slice(0, 100) : '';
-    if (!workerId) return res.status(400).json({ error: 'Brakuje workerId.' });
-
-    let client;
+  // Wysyłka bezpośrednio przez bota Discord uruchomionego razem z API na Renderze.
+  // Błąd Discorda nie cofa utworzenia ticketa — zapis zgłoszenia pozostaje poprawny.
+  async function sendNewTicketNotification(ticket) {
     try {
-      client = await pool.connect();
-      await client.query('BEGIN');
-      const now = Date.now();
-      const claimed = await client.query(
-        `SELECT id, event_type, ticket_id, payload, created_at
-         FROM ticket_notification_events
-         WHERE event_type = 'ticket_created'
-           AND delivered_at IS NULL
-           AND (claimed_at IS NULL OR claimed_at < $1)
-         ORDER BY id ASC
-         LIMIT 10
-         FOR UPDATE SKIP LOCKED`,
-        [now - 60 * 1000]
-      );
-      const ids = claimed.rows.map(row => String(row.id));
-      if (ids.length) {
-        await client.query(
-          `UPDATE ticket_notification_events
-           SET claimed_at = $1, claimed_by = $2, attempts = attempts + 1
-           WHERE id = ANY($3::bigint[])`,
-          [now, workerId, ids]
-        );
+      if (!bot || !bot.rest) {
+        throw new Error('Klient Discord REST nie jest dostępny.');
       }
-      await client.query('COMMIT');
-      res.setHeader('Cache-Control', 'no-store, max-age=0');
-      res.json({
-        events: claimed.rows.map(row => ({
-          id: String(row.id),
-          type: row.event_type,
-          ticketId: row.ticket_id === null ? null : String(row.ticket_id),
-          payload: row.payload || {},
-          createdAt: Number(row.created_at)
-        }))
-      });
-    } catch (error) {
-      if (client) await client.query('ROLLBACK').catch(() => {});
-      next(error);
-    } finally {
-      if (client) client.release();
-    }
-  });
 
-  app.post('/api/bot/ticket-events/:eventId/ack', async (req, res, next) => {
-    if (!verifyTicketBot(req, res)) return;
-    const eventId = String(req.params.eventId || '');
-    const workerId = typeof req.body.workerId === 'string' ? req.body.workerId.trim().slice(0, 100) : '';
-    if (!/^\d{1,18}$/.test(eventId) || !workerId) {
-      return res.status(400).json({ error: 'Nieprawidłowe ID zdarzenia lub workerId.' });
-    }
-    try {
-      const result = await pool.query(
-        `UPDATE ticket_notification_events
-         SET delivered_at = $1, claimed_at = NULL, claimed_by = NULL
-         WHERE id = $2 AND claimed_by = $3 AND delivered_at IS NULL
-         RETURNING id`,
-        [Date.now(), eventId, workerId]
-      );
-      if (!result.rowCount) return res.status(409).json({ error: 'Zdarzenie nie jest przypisane do tego procesu lub zostało już obsłużone.' });
-      res.json({ ok: true });
+      const clip = (value, limit) => {
+        const text = String(value || '').trim();
+        if (!text) return '—';
+        return text.length > limit ? text.slice(0, limit - 1) + '…' : text;
+      };
+
+      const embed = new EmbedBuilder()
+        .setColor(0x2ecc71)
+        .setTitle('🎫 Nowy ticket #' + ticket.id)
+        .setURL(TICKET_STAFF_PANEL_URL)
+        .setDescription('Na stronie TornadoMC utworzono nowe zgłoszenie.')
+        .addFields(
+          { name: 'Użytkownik', value: clip(ticket.username, 100), inline: true },
+          { name: 'Temat', value: clip(ticket.subject, 180), inline: true },
+          { name: 'Pierwsza wiadomość', value: clip(ticket.message, 1000), inline: false }
+        )
+        .setFooter({ text: 'TornadoMC • System Ticketów' })
+        .setTimestamp(new Date(ticket.createdAt));
+
+      await bot.rest.post(Routes.channelMessages(TICKET_LOG_CHANNEL_ID), {
+        body: {
+          embeds: [embed.toJSON()],
+          allowed_mentions: { parse: [] }
+        }
+      });
+
+      console.log('[TornadoMC] Wysłano powiadomienie o nowym tickecie #' + ticket.id + ' na kanał ' + TICKET_LOG_CHANNEL_ID + '.');
     } catch (error) {
-      next(error);
+      console.error('[TornadoMC] Nie udało się wysłać powiadomienia o nowym tickecie #' + ticket.id + ':', error.message);
     }
-  });
+  }
 
   if (!/^\d{17,20}$/.test(String(adminRoleId || ''))) {
     throw new Error('Niepoprawne ADMIN_ROLE_ID.');
@@ -781,12 +713,20 @@ function attachWebsiteAdminRoutes(app, options) {
         [ticketId, req.ticketUser.id, req.ticketUser.email, message || 'Dodano załączniki.', now]
       );
       await saveTicketAttachments(client, ticketId, messageResult.rows[0].id, files);
-      await queueTicketEvent(client, 'ticket_created', ticketId, {
+      await client.query('COMMIT');
+
+      // Zwolnij połączenie z Neon przed wysyłką wiadomości do Discorda.
+      client.release();
+      client = null;
+
+      await sendNewTicketNotification({
+        id: String(ticketId),
         subject,
         username: ticketUserDisplayName(req.ticketUser),
-        message: (message || 'Dodano załączniki.').slice(0, 1000)
+        message: message || 'Dodano załączniki.',
+        createdAt: now
       });
-      await client.query('COMMIT');
+
       res.status(201).json({ ok: true, ticketId: String(ticketId) });
     } catch (error) {
       if (client) await client.query('ROLLBACK').catch(() => {});
