@@ -126,7 +126,7 @@
       document.getElementById('players-peak').textContent = data.peak ?? 0;
       status.textContent = data.onlineStatus
         ? '● Serwer online • aktualizacja na żywo'
-        : '○ Brak świeżych danych — serwer offline lub plugin nie wysłał jeszcze statystyk.';
+        : '○ Brak świeżych danych — serwer offline lub nie można połączć z serwerem';
     } catch (error) {
       status.textContent = 'Nie udało się pobrać statystyk serwera.';
     }
