@@ -179,15 +179,16 @@
   refreshMinecraftStats();
   setInterval(refreshMinecraftStats, 20000);
 
-  const copyIpButton = document.querySelector('[data-copy-ip]');
   const copyStatus = document.getElementById('copy-status');
-  copyIpButton.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText('tornadomc.6mc.pl');
-      copyStatus.textContent = 'Adres tornadomc.6mc.pl został skopiowany!';
-    } catch (error) {
-      copyStatus.textContent = 'Skopiuj adres ręcznie: tornadomc.6mc.pl';
-    }
+  document.querySelectorAll('[data-copy-ip]').forEach(copyIpButton => {
+    copyIpButton.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText('tornadomc.6mc.pl');
+        if (copyStatus) copyStatus.textContent = 'Adres tornadomc.6mc.pl został skopiowany!';
+      } catch (error) {
+        if (copyStatus) copyStatus.textContent = 'Skopiuj adres ręcznie: tornadomc.6mc.pl';
+      }
+    });
   });
 </script>
 <script src="./discord-auth-backend/auth-config.js?v=20261206-tornadomc-config"></script>
