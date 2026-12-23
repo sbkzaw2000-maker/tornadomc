@@ -36,6 +36,13 @@
     .server-ip { color:var(--cyan); font:800 25px/1.3 Consolas,monospace; overflow-wrap:anywhere; }
     .server-divider { height:1px; background:#1f3a4a; margin:24px 0 18px; }
     .server-foot { color:#73dfa1; font:12px/1.6 Consolas,monospace; }
+    .stats-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:28px; }
+    .stat-card { padding:24px; border:1px solid #1f3a4a; border-radius:12px; background:linear-gradient(145deg,#0d202d,#091620); }
+    .stat-label { color:var(--muted); font-size:12px; font-weight:800; letter-spacing:1.2px; text-transform:uppercase; }
+    .stat-value { display:block; margin-top:10px; font-size:36px; font-weight:900; letter-spacing:-1px; }
+    .stat-note { color:var(--muted); font-size:12px; margin-top:7px; }
+    .stats-status { color:var(--muted); font-size:12px; margin-top:12px; }
+    @media(max-width:600px){ .stats-grid{grid-template-columns:1fr;}.stat-value{font-size:32px} }
     section { max-width:1180px; margin:auto; padding:75px 24px; }
     .section-head { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; margin-bottom:24px; }
     h2 { font-size:38px; letter-spacing:-1.5px; margin:8px 0; }
@@ -81,6 +88,16 @@
       </div>
     </div>
 
+    <section id="server-stats">
+      <div class="section-head"><div><div class="eyebrow">TornadoMC na żywo</div><h2>Statystyki serwera</h2></div></div>
+      <div class="stats-grid" aria-live="polite">
+        <div class="stat-card"><div class="stat-label">Gracze online</div><strong class="stat-value" id="players-online">—</strong><div class="stat-note">Aktualna liczba graczy</div></div>
+        <div class="stat-card"><div class="stat-label">Maksymalna liczba slotów</div><strong class="stat-value" id="players-max">—</strong><div class="stat-note">Limit miejsc na serwerze</div></div>
+        <div class="stat-card"><div class="stat-label">Rekord online</div><strong class="stat-value" id="players-peak">—</strong><div class="stat-note">Najwięcej graczy jednocześnie</div></div>
+      </div>
+      <div class="stats-status" id="players-status">Łączenie ze statystykami serwera…</div>
+    </section>
+
     <section id="about">
       <div class="section-head"><div><div class="eyebrow">O serwerze</div><h2>Poznaj społeczność TornadoMC</h2></div></div>
       <p class="lead about-copy">TornadoMC to serwer Minecraft tworzony z myślą o graczach, którzy chcą wspólnie spędzać czas, poznawać nowych znajomych i przeżywać wyjątkowe przygody. Rozwijamy serwer i dbamy o społeczność, aby każdy mógł znaleźć tu swoje miejsce. Dołącz do nas i twórz TornadoMC razem z innymi graczami!</p>
@@ -96,6 +113,27 @@
   <footer>© 2026 TornadoMC. Wszystkie prawa zastrzeżone. <span style="color:var(--cyan)">TORNADOMC.PL</span><br><p style="color: blue">Strona tworzona przez Sebbeek</p></footer>
 
 <script>
+  // Statystyki graczy odświeżane co 20 sekund.
+  const statsApi = 'https://tornadomc.onrender.com/api/minecraft/stats';
+  async function refreshMinecraftStats() {
+    const status = document.getElementById('players-status');
+    try {
+      const response = await fetch(statsApi, { cache: 'no-store' });
+      if (!response.ok) throw new Error('API error');
+      const data = await response.json();
+      document.getElementById('players-online').textContent = data.online ?? 0;
+      document.getElementById('players-max').textContent = data.max || '—';
+      document.getElementById('players-peak').textContent = data.peak ?? 0;
+      status.textContent = data.onlineStatus
+        ? '● Serwer online • aktualizacja na żywo'
+        : '○ Brak świeżych danych — serwer offline lub plugin nie wysłał jeszcze statystyk.';
+    } catch (error) {
+      status.textContent = 'Nie udało się pobrać statystyk serwera.';
+    }
+  }
+  refreshMinecraftStats();
+  setInterval(refreshMinecraftStats, 20000);
+
   const copyIpButton = document.querySelector('[data-copy-ip]');
   const copyStatus = document.getElementById('copy-status');
   copyIpButton.addEventListener('click', async () => {
