@@ -143,6 +143,15 @@ async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS minecraft_link_codes_player_pending
       ON minecraft_link_codes(minecraft_uuid) WHERE used_at IS NULL;
 
+    CREATE TABLE IF NOT EXISTS minecraft_server_stats (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      online_players INTEGER NOT NULL DEFAULT 0,
+      max_players INTEGER NOT NULL DEFAULT 0,
+      peak_players INTEGER NOT NULL DEFAULT 0,
+      updated_at BIGINT NOT NULL DEFAULT 0
+    );
+    INSERT INTO minecraft_server_stats (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
       user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
@@ -391,6 +400,51 @@ app.post('/api/minecraft/link-codes', minecraftCodeRateLimit, async (req, res, n
 
 // Kody nagród: API dla pluginu (klucz MINECRAFT_LINK_SECRET, bez sesji).
 attachRedeemPluginRoutes(app, { pool, rateLimit, timingSafeEqualText });
+
+// Publiczne statystyki serwera Minecraft dla strony głównej.
+app.get('/api/minecraft/stats', async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      'SELECT online_players, max_players, peak_players, updated_at FROM minecraft_server_stats WHERE id = 1'
+    );
+    const row = result.rows[0] || {};
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      online: Number(row.online_players || 0),
+      max: Number(row.max_players || 0),
+      peak: Number(row.peak_players || 0),
+      updatedAt: Number(row.updated_at || 0),
+      onlineStatus: Number(row.updated_at || 0) > Date.now() - 90000
+    });
+  } catch (error) { next(error); }
+});
+
+// Aktualizacja statystyk wyłącznie z zaufanego pluginu Minecraft.
+const minecraftStatsRateLimit = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false });
+app.post('/api/minecraft/stats', minecraftStatsRateLimit, async (req, res, next) => {
+  try {
+    const expected = String(process.env.MINECRAFT_STATS_SECRET || '');
+    const provided = String(req.get('x-minecraft-stats-key') || '');
+    if (!expected) return res.status(503).json({ error: 'Statystyki Minecraft nie są skonfigurowane.' });
+    if (!timingSafeEqualText(provided, expected)) return res.status(403).json({ error: 'Nieprawidłowy klucz statystyk.' });
+    const online = Number(req.body.online);
+    const max = Number(req.body.max);
+    if (!Number.isInteger(online) || !Number.isInteger(max) || online < 0 || max < 1 || online > max || max > 100000) {
+      return res.status(400).json({ error: 'Nieprawidłowe wartości online/max.' });
+    }
+    const now = Date.now();
+    const result = await pool.query(
+      `UPDATE minecraft_server_stats
+       SET online_players = $1, max_players = $2,
+           peak_players = GREATEST(peak_players, $1), updated_at = $3
+       WHERE id = 1
+       RETURNING online_players, max_players, peak_players, updated_at`,
+      [online, max, now]
+    );
+    const row = result.rows[0];
+    res.json({ ok: true, online: Number(row.online_players), max: Number(row.max_players), peak: Number(row.peak_players), updatedAt: Number(row.updated_at) });
+  } catch (error) { next(error); }
+});
 
 // Sesje są przechowywane w Neon PostgreSQL.
 app.use('/api', async (req, res, next) => {
