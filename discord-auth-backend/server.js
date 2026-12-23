@@ -20,6 +20,7 @@ const {
   attachRedeemPluginRoutes,
   attachRedeemUserRoutes
 } = require('./redeem-codes');
+const { initializeSiteContent, attachSiteContentRoutes } = require('./site-content');
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const helmet = require('helmet');
@@ -1280,6 +1281,8 @@ const bot = new Client({
 });
 
 // Podłączenie systemu administracyjnego web.
+attachSiteContentRoutes(app, { pool, guildId: process.env.DISCORD_GUILD_ID, adminRoleId: process.env.ADMIN_ROLE_ID, botToken: process.env.DISCORD_BOT_TOKEN });
+
 attachWebsiteAdminRoutes(app, {
   pool,
   bot,
@@ -1313,6 +1316,7 @@ bot.on('error', (error) => {
 async function start() {
   await initializeDatabase();
   await initializeWebsiteAdmin(pool);
+  await initializeSiteContent(pool);
   await initializeRedeemCodes(pool);
 
   console.log(
