@@ -42,6 +42,13 @@
     .stat-value { display:block; margin-top:10px; font-size:36px; font-weight:900; letter-spacing:-1px; }
     .stat-note { color:var(--muted); font-size:12px; margin-top:7px; }
     .stats-status { color:var(--muted); font-size:12px; margin-top:12px; }
+    .content-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:16px; }
+    .content-card { padding:23px; border:1px solid #1f3a4a; border-radius:12px; background:linear-gradient(145deg,#0d202d,#091620); }
+    .content-card h3 { margin:0 0 12px; font-size:19px; }
+    .content-card p { color:var(--muted); line-height:1.7; white-space:pre-wrap; }
+    .content-card .btn { margin-top:8px; }
+    .content-card .meta { color:var(--cyan); font-size:12px; font-weight:800; margin-bottom:10px; }
+    .muted { color:var(--muted); }
     @media(max-width:600px){ .stats-grid{grid-template-columns:1fr;}.stat-value{font-size:32px} }
     section { max-width:1180px; margin:auto; padding:75px 24px; }
     .section-head { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; margin-bottom:24px; }
@@ -60,7 +67,7 @@
 <body>
   <nav>
     <a class="brand" href="home.html">tornado<span>mc</span></a>
-    <div><a href="#about">O serwerze</a><a href="https://dc.gg/tornadomc.pl">Discord</a><a href="tickets.html">Centrum pomocy</a></div>
+    <div><a href="#about">O serwerze</a><a href="#faq">FAQ</a><a href="#events">Eventy</a><a href="#challenge-log">Challenge Log</a><a href="https://dc.gg/tornadomc.pl">Discord</a><a href="tickets.html">Centrum pomocy</a></div>
   </nav>
 
   <main>
@@ -104,7 +111,24 @@
       <p class="lead about-copy">TornadoMC to serwer Minecraft tworzony z myślą o graczach, którzy chcą wspólnie spędzać czas, poznawać nowych znajomych i przeżywać wyjątkowe przygody. Rozwijamy serwer i dbamy o społeczność, aby każdy mógł znaleźć tu swoje miejsce. Dołącz do nas i twórz TornadoMC razem z innymi graczami!</p>
     </section>
 
-    <section id="contact">
+
+    <section id="faq">
+      <div class="section-head"><div><div class="eyebrow">Pomoc dla graczy</div><h2>Najczęściej zadawane pytania</h2></div></div>
+      <div class="content-grid">
+        <article class="content-card"><h3>🎮 Jak dołączyć na serwer?</h3><p>Uruchom Minecraft, wybierz Tryb wieloosobowy i dodaj serwer z adresem <strong>tornadomc.6mc.pl</strong>. Następnie kliknij „Dołącz do serwera”.</p><button class="btn" type="button" data-copy-ip>Skopiuj IP</button></article>
+        <article class="content-card"><h3>🚨 Jak zgłosić cheatera?</h3><p>Zgłoś gracza administracji na naszym Discordzie. Podaj jego nick, opisz sytuację i dołącz nagranie lub screenshot, jeśli go masz.</p><a class="btn" href="https://dc.gg/tornadomc.pl" target="_blank" rel="noopener noreferrer">Zgłoś na Discordzie</a></article>
+        <article class="content-card"><h3>❤️ Jak wypłacić serca?</h3><p>Wpisz na serwerze komendę <code>/wyplacserce</code>. Minimalna wypłata wynosi <strong>10 serc</strong>.</p></article>
+      </div>
+    </section>
+    <section id="events">
+      <div class="section-head"><div><div class="eyebrow">Co się dzieje?</div><h2>📅 Eventy</h2></div></div>
+      <div id="events-list" class="content-grid" aria-live="polite"><p class="muted">Ładowanie eventów…</p></div>
+    </section>
+    <section id="challenge-log">
+      <div class="section-head"><div><div class="eyebrow">Wyzwania społeczności</div><h2>🏆 Challenge Log</h2></div></div>
+      <div id="challenges-list" class="content-grid" aria-live="polite"><p class="muted">Ładowanie wyzwań…</p></div>
+    </section>
+\n    <section id="contact">
       <div class="contact-panel">
         <div><div class="eyebrow">Dołącz do społeczności</div><h2>Widzimy się na TornadoMC!</h2><p>Masz pytanie dotyczące serwera? Skorzystaj z centrum pomocy.</p></div>
         <a class="btn primary" href="tickets.html">Otwórz centrum pomocy →</a>
@@ -132,6 +156,26 @@
       status.textContent = 'Nie udało się pobrać statystyk serwera.';
     }
   }
+  async function loadSiteContent(type, targetId) {
+    const target = document.getElementById(targetId);
+    try {
+      const response = await fetch('https://tornadomc.onrender.com/api/site-content/' + type, {cache:'no-store'});
+      if (!response.ok) throw new Error('API error');
+      const items = await response.json();
+      if (!items.length) { target.innerHTML = '<p class="muted">Brak opublikowanych wpisów. Zaglądaj tu ponownie!</p>'; return; }
+      target.replaceChildren(...items.map(item => {
+        const card = document.createElement('article'); card.className='content-card';
+        const meta = document.createElement('div'); meta.className='meta';
+        meta.textContent = type === 'events' ? [item.event_date ? new Date(item.event_date).toLocaleString('pl-PL') : '', item.status || 'Nadchodzący'].filter(Boolean).join(' • ') : (item.created_at ? new Date(Number(item.created_at)).toLocaleDateString('pl-PL') : 'Wyzwanie');
+        const title = document.createElement('h3'); title.textContent=item.title;
+        const desc = document.createElement('p'); desc.textContent=item.description;
+        card.append(meta,title,desc);
+        if(item.reward){const reward=document.createElement('p');reward.textContent='🎁 Nagroda: '+item.reward;card.append(reward);}
+        return card;
+      }));
+    } catch(e) { target.innerHTML='<p class="muted">Nie udało się załadować danych. Spróbuj ponownie później.</p>'; }
+  }
+  loadSiteContent('events','events-list'); loadSiteContent('challenges','challenges-list');
   refreshMinecraftStats();
   setInterval(refreshMinecraftStats, 20000);
 
