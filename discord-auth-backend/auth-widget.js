@@ -1215,10 +1215,10 @@
     modal.innerHTML = `
       <section class="tc-account-card tc-auth-card">
         <aside class="tc-auth-brand">
-          <a class="tc-auth-brand-logo" href="home.html">tornado<span>code</span></a>
+          <a class="tc-auth-brand-logo" href="home.html">tornado<span>mc</span></a>
           <div class="tc-auth-brand-copy">
-            <span class="tc-auth-kicker">Twoja przestrzeń projektowa</span>
-            <h2>Pomysły zamieniamy w <span>działający kod.</span></h2>
+            <span class="tc-auth-kicker">Twoje konto gracza</span>
+            <h2>Twoja przygoda zaczyna się <span>na TornadoMC.</span></h2>
             <p class="tc-auth-brand-desc">Zaloguj się do swojego konta TornadoMC i zarządzaj profilem oraz połączonymi usługami.</p>
           </div>
           <div class="tc-auth-brand-foot">TORNADOMC.PL · TWÓJ POMYSŁ, NASZE ZADANIE</div>
@@ -1279,7 +1279,7 @@
       const registering = mode === 'register';
       title.textContent = registering ? 'Utwórz konto' : 'Witaj ponownie';
       subtitle.textContent = registering
-        ? 'Załóż konto i korzystaj z narzędzi TornadoMC.'
+        ? 'Załóż konto TornadoMC i dołącz do społeczności.'
         : 'Zaloguj się, aby kontynuować.';
 
       for (const tab of tabs) {
@@ -1503,7 +1503,7 @@
       const modalIsConnected = modal && modal.isConnected;
       if (modalIsConnected) modal.remove();
       showMessage(action === 'register'
-        ? 'Konto utworzone. Możesz teraz połączyć Discorda.'
+        ? 'Konto utworzone. Możesz teraz korzystać z TornadoMC.'
         : 'Zalogowano pomyślnie.');
       render();
     } catch (error) {
