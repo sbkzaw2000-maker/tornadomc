@@ -18,5 +18,24 @@
  }
  function fill(item){const form=$(item.type==='events'?'site-event-form':'site-challenge-form');form.elements.id.value=item.id;form.elements.title.value=item.title;form.elements.description.value=item.description;form.elements.reward.value=item.reward||'';if(form.elements.eventDate)form.elements.eventDate.value=item.event_date?new Date(item.event_date).toISOString().slice(0,16):'';if(form.elements.status)form.elements.status.value=item.status||'Nadchodzący';form.scrollIntoView({behavior:'smooth',block:'center'});}
  function bind(id,type){const form=$(id);form.addEventListener('submit',async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(form));const idValue=data.id;delete data.id;try{await request('/site-content/'+type+(idValue?'/'+idValue:''),{method:idValue?'PUT':'POST',body:JSON.stringify(data)});form.reset();form.elements.id.value='';$('site-content-admin-status').textContent='Zapisano. Zmiany są już dostępne na stronie głównej.';await load();}catch(err){$('site-content-admin-status').textContent=err.message;}});}
- document.addEventListener('DOMContentLoaded',()=>{bind('site-event-form','events');bind('site-challenge-form','challenges');document.querySelectorAll('[data-reset-form]').forEach(b=>b.onclick=()=>$(b.dataset.resetForm).reset());init();});
+ document.addEventListener('DOMContentLoaded',()=>{
+  bind('site-event-form','events');
+  bind('site-challenge-form','challenges');
+  document.querySelectorAll('[data-reset-form]').forEach(button=>{
+   button.addEventListener('click',()=>{
+    const form=$(button.dataset.resetForm);
+    if(form){form.reset();form.elements.id.value='';}
+   });
+  });
+  const reload=$('site-content-reload');
+  if(reload) reload.addEventListener('click',async()=>{
+   const status=$('site-content-admin-status');
+   reload.disabled=true;
+   if(status) status.textContent='Odświeżanie listy…';
+   try{await load();if(status)status.textContent='Lista została odświeżona.';}
+   catch(error){if(status)status.textContent=error.message||'Nie udało się odświeżyć listy.';}
+   finally{reload.disabled=false;}
+  });
+  init();
+ });
 })();
