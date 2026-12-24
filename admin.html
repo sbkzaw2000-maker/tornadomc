@@ -494,7 +494,7 @@
           <label>Opis
             <textarea name="description" required minlength="3" maxlength="3000" placeholder="Opisz zasady i przebieg eventu…"></textarea>
           </label>
-          <label>Nagroda (opcjonalnie)
+          <label>Wersja / oznaczenie (opcjonalnie)
             <input name="reward" type="text" maxlength="300" placeholder="np. 5000 monet i klucz">
           </label>
           <label>Data i godzina
@@ -514,21 +514,21 @@
           </div>
         </form>
 
-        <form id="site-challenge-form" class="site-content-form" autocomplete="off">
+        <form id="site-changelog-form" class="site-content-form" autocomplete="off">
           <input type="hidden" name="id" value="">
-          <h3>🏆 Dodaj wpis Challenge Log</h3>
-          <label>Tytuł wyzwania
-            <input name="title" type="text" required minlength="3" maxlength="100" placeholder="np. Pierwszy gracz z 100 wygranymi">
+          <h3>🛠️ Dodaj zmianę na serwerze</h3>
+          <label>Tytuł aktualizacji
+            <input name="title" type="text" required minlength="3" maxlength="100" placeholder="np. Dodano nową komendę /spawn">
           </label>
-          <label>Opis / wynik
-            <textarea name="description" required minlength="3" maxlength="3000" placeholder="Wpisz, kto wykonał wyzwanie i na czym polegał wynik…"></textarea>
+          <label>Opis zmian
+            <textarea name="description" required minlength="3" maxlength="3000" placeholder="Opisz, co zostało dodane, poprawione lub zmienione na serwerze. Każdą zmianę wpisz w osobnej linii…"></textarea>
           </label>
           <label>Nagroda (opcjonalnie)
-            <input name="reward" type="text" maxlength="300" placeholder="np. 10 serc">
+            <input name="reward" type="text" maxlength="300" placeholder="np. Aktualizacja 1.4">
           </label>
           <div class="form-actions">
-            <button class="tc-button tc-primary" type="submit">Zapisz wpis</button>
-            <button class="tc-button" type="button" data-reset-form="site-challenge-form">Wyczyść</button>
+            <button class="tc-button tc-primary" type="submit">Opublikuj zmiany</button>
+            <button class="tc-button" type="button" data-reset-form="site-changelog-form">Wyczyść</button>
           </div>
         </form>
       </div>
@@ -737,7 +737,7 @@
 <script src="./site-maintenance.js?v=20261206-tornadomc-ids" defer></script>
 <script src="./discord-auth-backend/auth-widget.js?v=20261224-minecraft-auth2" defer></script>
 <script src="./admin-panel.js?v=20261221-kod-expiry" defer></script>
-<script src="./admin-site-content.js?v=20261224-admin-forms2" defer></script>
+<script src="./admin-site-content.js?v=20261224-changelog1" defer></script>
 
 </body>
 </html>
