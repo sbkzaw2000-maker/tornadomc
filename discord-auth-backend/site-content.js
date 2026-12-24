@@ -20,6 +20,9 @@ async function initializeSiteContent(pool) {
 
 function attachSiteContentRoutes(app, {pool, guildId, adminRoleId, botToken}) {
   const writeLimit = rateLimit({windowMs: 60*1000, limit: 30, standardHeaders:'draft-8', legacyHeaders:false});
+  // Publiczny typ „changelog” korzysta ze starej kolumny „challenges”,
+  // żeby zachować istniejącą tabelę Neon bez kasowania danych.
+  const storageType = (type) => type === 'changelog' ? 'challenges' : type;
   async function requireAdmin(req,res,next) {
     try {
       if (!req.authSession || !req.authSession.user_id) return res.status(401).json({error:'Zaloguj się.'});
@@ -40,14 +43,15 @@ function attachSiteContentRoutes(app, {pool, guildId, adminRoleId, botToken}) {
   }
   app.get('/api/site-content/:type', async(req,res,next)=>{
     try {
-      if(!['events','challenges'].includes(req.params.type)) return res.status(404).json({error:'Nie znaleziono.'});
-      const result=await pool.query('SELECT id,type,title,description,reward,event_date,status,created_at FROM site_content WHERE type=$1 ORDER BY CASE WHEN event_date IS NULL THEN created_at ELSE event_date END DESC, id DESC',[req.params.type]);
-      res.setHeader('Cache-Control','no-store'); res.json(result.rows.map(x=>({...x,id:String(x.id),created_at:Number(x.created_at),event_date:x.event_date===null?null:Number(x.event_date)})));
+      const type = storageType(req.params.type);
+      if(!['events','challenges'].includes(type)) return res.status(404).json({error:'Nie znaleziono.'});
+      const result=await pool.query('SELECT id,type,title,description,reward,event_date,status,created_at FROM site_content WHERE type=$1 ORDER BY CASE WHEN event_date IS NULL THEN created_at ELSE event_date END DESC, id DESC',[type]);
+      res.setHeader('Cache-Control','no-store'); res.json(result.rows.map(x=>({...x,type:req.params.type,id:String(x.id),created_at:Number(x.created_at),event_date:x.event_date===null?null:Number(x.event_date)})));
     } catch(e){next(e);}
   });
   app.post('/api/site-content/:type',writeLimit,requireAdmin,csrf,async(req,res,next)=>{
     try {
-      const type=req.params.type;
+      const type=storageType(req.params.type);
       if(!['events','challenges'].includes(type)) return res.status(404).json({error:'Nie znaleziono.'});
       const title=String(req.body.title||'').trim(), description=String(req.body.description||'').trim(), reward=String(req.body.reward||'').trim().slice(0,300);
       const eventDate=req.body.eventDate ? Date.parse(req.body.eventDate) : null;
@@ -60,7 +64,7 @@ function attachSiteContentRoutes(app, {pool, guildId, adminRoleId, botToken}) {
   });
   app.put('/api/site-content/:type/:id',writeLimit,requireAdmin,csrf,async(req,res,next)=>{
     try {
-      const type=req.params.type, id=Number(req.params.id);
+      const type=storageType(req.params.type), id=Number(req.params.id);
       if(!['events','challenges'].includes(type)||!Number.isSafeInteger(id)||id<1) return res.status(400).json({error:'Nieprawidłowy wpis.'});
       const title=String(req.body.title||'').trim(), description=String(req.body.description||'').trim(), reward=String(req.body.reward||'').trim().slice(0,300);
       const eventDate=req.body.eventDate ? Date.parse(req.body.eventDate) : null, status=String(req.body.status||'Nadchodzący').slice(0,40);
@@ -72,7 +76,7 @@ function attachSiteContentRoutes(app, {pool, guildId, adminRoleId, botToken}) {
   });
   app.delete('/api/site-content/:type/:id',writeLimit,requireAdmin,csrf,async(req,res,next)=>{
     try {
-      const id=Number(req.params.id), type=req.params.type;
+      const id=Number(req.params.id), type=storageType(req.params.type);
       if(!['events','challenges'].includes(type)||!Number.isSafeInteger(id)||id<1) return res.status(400).json({error:'Nieprawidłowy wpis.'});
       const result=await pool.query('DELETE FROM site_content WHERE id=$1 AND type=$2',[id,type]);
       if(!result.rowCount) return res.status(404).json({error:'Nie znaleziono wpisu.'});
