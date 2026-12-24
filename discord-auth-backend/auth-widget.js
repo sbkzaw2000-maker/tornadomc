@@ -892,28 +892,57 @@
   async function request(path, options) {
     if (!apiBase) throw new Error('Najpierw ustaw adres API w pliku auth-config.js.');
 
-    let response;
-    try {
-      response = await fetch(apiBase + path, {
+    const send = async (requestOptions) => {
+      const response = await fetch(apiBase + path, {
         credentials: 'include',
-        ...(options || {}),
+        cache: 'no-store',
+        ...(requestOptions || {}),
         headers: {
           'Content-Type': 'application/json',
-          ...(options && options.headers ? options.headers : {})
+          ...(requestOptions && requestOptions.headers ? requestOptions.headers : {})
         }
       });
+      const data = await response.json().catch(() => ({}));
+      return { response, data };
+    };
+
+    let result;
+    try {
+      result = await send(options);
     } catch (error) {
       throw new Error('Nie udało się połączyć z serwerem. Sprawdź połączenie z internetem.');
     }
 
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw new Error(typeof data.error === 'string' ? data.error : 'Nie udało się połączyć z serwerem.');
+    // Gdy przeglądarka odrzuciła pierwsze ciasteczko sesji albo token jest
+    // nieaktualny, pobierz świeżą sesję i powtórz żądanie dokładnie jeden raz.
+    const hasCsrfHeader = Boolean(options && options.headers && options.headers['X-CSRF-Token'] !== undefined);
+    if (result.response.status === 403 && result.data.code === 'CSRF_INVALID' && hasCsrfHeader) {
+      const sessionResponse = await fetch(apiBase + '/api/auth/session', {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store'
+      });
+      const sessionData = await sessionResponse.json().catch(() => ({}));
+      if (!sessionResponse.ok || typeof sessionData.csrfToken !== 'string' || !sessionData.csrfToken) {
+        throw new Error(sessionData.error || 'Nie udało się odświeżyć sesji.');
+      }
+      csrfToken = sessionData.csrfToken;
+      const retryOptions = {
+        ...(options || {}),
+        headers: {
+          ...(options && options.headers ? options.headers : {}),
+          'X-CSRF-Token': csrfToken
+        }
+      };
+      result = await send(retryOptions);
     }
 
-    if (typeof data.csrfToken === 'string' && data.csrfToken) csrfToken = data.csrfToken;
-    return data;
+    if (!result.response.ok) {
+      throw new Error(typeof result.data.error === 'string' ? result.data.error : 'Nie udało się połączyć z serwerem.');
+    }
+
+    if (typeof result.data.csrfToken === 'string' && result.data.csrfToken) csrfToken = result.data.csrfToken;
+    return result.data;
   }
 
   function render() {
@@ -1394,6 +1423,9 @@
           submitButton.disabled = false;
           submitButton.innerHTML = '<span>Zaloguj / utwórz konto</span><span aria-hidden="true">→</span>';
         }
+        // Render musi nastąpić po wyłączeniu loading, inaczej widget
+        // zostaje na stałe na komunikacie „Łączenie z TornadoMC…”.
+        render();
       }
     }
 
