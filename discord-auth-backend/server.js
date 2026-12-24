@@ -712,8 +712,8 @@ app.post('/api/minecraft/link', authRateLimit, requireCsrf, requireUser, async (
       [codeRow.minecraft_uuid, codeRow.minecraft_username, req.user.id]
     );
     await client.query(
-      'UPDATE minecraft_link_codes SET used_at = $1, used_by = $2 WHERE code_hash = $3',
-      [now, req.user.id, codeRow.code_hash]
+      'DELETE FROM minecraft_link_codes WHERE code_hash = $1',
+      [codeRow.code_hash]
     );
 
     await client.query('COMMIT');
@@ -759,7 +759,8 @@ app.post('/api/auth/minecraft-code', authRateLimit, requireCsrf, async (req, res
     let createdNewAccount = false;
     const linked = await client.query('SELECT id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at FROM users WHERE minecraft_uuid = $1 FOR UPDATE', [code.minecraft_uuid]);
     if (linked.rows.length) {
-      account = linked.rows[0];
+      const refreshed = await client.query('UPDATE users SET minecraft_username = $1 WHERE id = $2 RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at', [code.minecraft_username, linked.rows[0].id]);
+      account = refreshed.rows[0];
     } else if (req.authSession.user_id) {
       const current = await client.query('SELECT id, email, minecraft_uuid FROM users WHERE id = $1 FOR UPDATE', [req.authSession.user_id]);
       const currentUser = current.rows[0];
