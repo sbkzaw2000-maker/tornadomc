@@ -62,7 +62,8 @@ const redirectUri = `${apiBaseUrl}/api/discord/callback`;
 
 const discordChannelId = process.env.DISCORD_CHANNEL_ID;
 
-const cookieName = 'tornadocode_session';
+// Nowa nazwa odcina stare ciasteczka po rotacji sesji.
+const cookieName = 'tornadomc_session_v2';
 
 const sessionLifetimeMs = 24 * 60 * 60 * 1000;
 const rememberedSessionLifetimeMs = 30 * 24 * 60 * 60 * 1000;
@@ -502,15 +503,22 @@ app.use('/api', async (req, res, next) => {
 function requireCsrf(req, res, next) {
   const origin = req.get('origin');
 
-  if (
-    origin !== frontendOrigin ||
-    !timingSafeEqualText(
-      req.get('x-csrf-token'),
-      req.authSession.csrf_token
-    )
-  ) {
+  if (origin !== frontendOrigin) {
     return res.status(403).json({
-      error: 'Invalid CSRF token or origin.'
+      code: 'CSRF_ORIGIN_INVALID',
+      error: 'Invalid frontend origin.'
+    });
+  }
+
+  if (!timingSafeEqualText(
+    req.get('x-csrf-token'),
+    req.authSession.csrf_token
+  )) {
+    // Nie zapisujemy tokenów ani ciasteczek w logach.
+    console.warn('[CSRF] Token mismatch on ' + req.method + ' ' + req.path + '; session cookie present: ' + Boolean(readCookie(req, cookieName)));
+    return res.status(403).json({
+      code: 'CSRF_INVALID',
+      error: 'Sesja wymaga odświeżenia. Ponów próbę.'
     });
   }
 
