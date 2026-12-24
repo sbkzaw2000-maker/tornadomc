@@ -1067,7 +1067,7 @@ app.get(
 
       const stateHash = hash(state);
       const stateResult = await pool.query(
-        `SELECT state_hash, session_hash, user_id, flow_type, expires_at
+        `SELECT state_hash, session_hash, user_id, flow_type, expires_at, remember_me
          FROM discord_oauth_states
          WHERE state_hash = $1`,
         [stateHash]
