@@ -1296,6 +1296,7 @@
           </div>
         ` : ''}
 
+        <label class="tc-auth-remember"><input type="checkbox" name="rememberMe"><span>Zapamiętaj mnie</span></label>
         <button class="tc-auth-submit" type="submit">
           <span>${registering ? 'Utwórz konto' : 'Zaloguj się'}</span><span aria-hidden="true">→</span>
         </button>
@@ -1305,14 +1306,69 @@
           <span>${registering ? 'Zarejestruj się przez Discord' : 'Zaloguj się przez Discord'}</span>
         </button>
         <p class="tc-auth-hint tc-auth-discord-hint">Nazwa użytkownika i zweryfikowany e-mail zostaną pobrane automatycznie z Discorda.</p>
+        <button class="tc-auth-minecraft" type="button" data-minecraft-auth>⛏ Zaloguj / zarejestruj przez Minecraft</button>
         <p class="tc-auth-feedback" id="tc-auth-feedback" role="status" aria-live="polite"></p>
       `;
 
       form.querySelector('#tc-auth-email').value = preservedEmail;
       bindPasswordToggles();
       form.querySelector('[data-discord-auth]')?.addEventListener('click', event => {
-        startDiscordLogin(event.currentTarget, setFeedback);
+        startDiscordLogin(event.currentTarget, setFeedback, form.querySelector('[name="rememberMe"]')?.checked === true);
       });
+      form.querySelector('[data-minecraft-auth]')?.addEventListener('click', () => renderMinecraftForm());
+    }
+
+    function renderMinecraftForm() {
+      mode = 'minecraft';
+      title.textContent = 'Konto Minecraft';
+      subtitle.textContent = 'Wpisz jednorazowy kod wygenerowany w grze komendą /strona.';
+      tabs.forEach(tab => { tab.setAttribute('aria-selected', 'false'); tab.tabIndex = -1; });
+      form.innerHTML = `
+        <div class="tc-auth-field">
+          <label for="tc-minecraft-code">Kod z Minecrafta</label>
+          <input class="tc-auth-input" id="tc-minecraft-code" name="minecraftCode"
+            type="text" autocomplete="one-time-code" placeholder="TM-XXXXX-XXXXX"
+            required maxlength="14" pattern="(TM-)?[A-Za-z0-9]{5}-?[A-Za-z0-9]{5}">
+          <p class="tc-auth-hint">Kod jest jednorazowy i ważny przez 5 minut.</p>
+        </div>
+        <label class="tc-auth-remember"><input type="checkbox" name="rememberMe"><span>Zapamiętaj mnie</span></label>
+        <button class="tc-auth-submit" type="submit"><span>Zaloguj / utwórz konto</span><span aria-hidden="true">→</span></button>
+        <button class="tc-auth-minecraft" type="button" data-back-auth>← Wróć do logowania e-mail</button>
+        <p class="tc-auth-feedback" id="tc-auth-feedback" role="status" aria-live="polite"></p>
+      `;
+      form.querySelector('[data-back-auth]').addEventListener('click', () => renderForm('login'));
+      form.querySelector('#tc-minecraft-code').focus();
+    }
+
+    async function submitMinecraftCode() {
+      if (loading) return;
+      const codeInput = form.querySelector('[name="minecraftCode"]');
+      const rememberMe = form.querySelector('[name="rememberMe"]')?.checked === true;
+      const submitButton = form.querySelector('button[type="submit"]');
+      loading = true;
+      submitButton.disabled = true;
+      submitButton.innerHTML = '<span>Sprawdzanie kodu…</span><span aria-hidden="true">◌</span>';
+      try {
+        const data = await request('/api/auth/minecraft-code', {
+          method: 'POST',
+          headers: { 'X-CSRF-Token': csrfToken },
+          body: JSON.stringify({ code: codeInput.value, rememberMe })
+        });
+        if (!data || !data.user || !data.csrfToken) throw new Error('Serwer zwrócił niepoprawną odpowiedź.');
+        user = data.user;
+        csrfToken = data.csrfToken;
+        modal.remove();
+        showMessage(data.created ? 'Konto Minecraft utworzone. Zalogowano pomyślnie.' : 'Zalogowano przez Minecraft.');
+        render();
+      } catch (error) {
+        setFeedback(error instanceof Error ? error.message : 'Nie udało się zalogować przez Minecraft.', 'error');
+      } finally {
+        loading = false;
+        if (submitButton && submitButton.isConnected) {
+          submitButton.disabled = false;
+          submitButton.innerHTML = '<span>Zaloguj / utwórz konto</span><span aria-hidden="true">→</span>';
+        }
+      }
     }
 
     tabs.forEach(tab => {
@@ -1325,6 +1381,7 @@
     form.addEventListener('submit', event => {
       event.preventDefault();
       if (!form.reportValidity()) return;
+      if (mode === 'minecraft') { submitMinecraftCode(); return; }
 
       const password = form.querySelector('[name="password"]').value;
       if (mode === 'register') {
@@ -1358,7 +1415,7 @@
     window.setTimeout(() => form.querySelector('#tc-auth-email')?.focus(), 0);
   }
 
-  async function startDiscordLogin(button, setFeedback) {
+  async function startDiscordLogin(button, setFeedback, rememberMe = false) {
     if (loading) return;
 
     loading = true;
@@ -1371,7 +1428,8 @@
     try {
       const data = await request('/api/auth/discord', {
         method: 'POST',
-        headers: { 'X-CSRF-Token': csrfToken }
+        headers: { 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify({ rememberMe })
       });
 
       if (!data || typeof data.authorizationUrl !== 'string') {
@@ -1406,7 +1464,8 @@
         headers: { 'X-CSRF-Token': csrfToken },
         body: JSON.stringify({
           email: String(formData.get('email') || '').trim().toLowerCase(),
-          password: String(formData.get('password') || '')
+          password: String(formData.get('password') || ''),
+          rememberMe: formData.get('rememberMe') === 'on'
         })
       });
 
