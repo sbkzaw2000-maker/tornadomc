@@ -756,6 +756,7 @@ app.post('/api/auth/minecraft-code', authRateLimit, requireCsrf, async (req, res
       return res.status(410).json({ error: 'Kod wygasł. Wygeneruj nowy przez /strona.' });
     }
     let account = null;
+    let createdNewAccount = false;
     const linked = await client.query('SELECT id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at FROM users WHERE minecraft_uuid = $1 FOR UPDATE', [code.minecraft_uuid]);
     if (linked.rows.length) {
       account = linked.rows[0];
@@ -776,11 +777,12 @@ app.post('/api/auth/minecraft-code', authRateLimit, requireCsrf, async (req, res
       const syntheticEmail = 'mc-' + code.minecraft_uuid + '@accounts.tornadomc.invalid';
       const created = await client.query('INSERT INTO users (email, password_hash, minecraft_uuid, minecraft_username, created_at) VALUES ($1, NULL, $2, $3, $4) RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at', [syntheticEmail, code.minecraft_uuid, code.minecraft_username, Date.now()]);
       account = created.rows[0];
+      createdNewAccount = true;
     }
     await client.query('DELETE FROM minecraft_link_codes WHERE code_hash = $1', [code.code_hash]);
     await client.query('COMMIT'); open = false;
     const session = await rotateSession(req, res, account.id, req.body.rememberMe === true);
-    return res.json({ csrfToken: session.csrfToken, user: publicUser(account), minecraft: { uuid: code.minecraft_uuid, username: code.minecraft_username }, created: !linked.rows.length && !req.authSession.user_id });
+    return res.json({ csrfToken: session.csrfToken, user: publicUser(account), minecraft: { uuid: code.minecraft_uuid, username: code.minecraft_username }, created: createdNewAccount });
   } catch (error) {
     if (open) { try { await client.query('ROLLBACK'); } catch {} }
     if (error && error.code === '23505') return res.status(409).json({ error: 'To konto Minecraft jest już przypisane do innego konta.' });
@@ -1334,6 +1336,11 @@ bot.on('error', (error) => {
 
 async function start() {
   await initializeDatabase();
+  const minecraftCodeCleanup = setInterval(() => {
+    pool.query('DELETE FROM minecraft_link_codes WHERE expires_at <= $1 OR used_at IS NOT NULL', [Date.now()])
+      .catch(error => console.error('Minecraft code cleanup failed:', error));
+  }, 60 * 1000);
+  minecraftCodeCleanup.unref?.();
   await initializeWebsiteAdmin(pool);
   await initializeSiteContent(pool);
   await initializeRedeemCodes(pool);
