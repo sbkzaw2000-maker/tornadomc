@@ -340,6 +340,32 @@
         font-size: 11px;
         line-height: 1.5;
       }
+      #tornadomc-account-modal .tc-auth-remember {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        color: #b7cbd7;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      #tornadomc-account-modal .tc-auth-remember input {
+        width: 16px;
+        height: 16px;
+        accent-color: #59cbed;
+      }
+      #tornadomc-account-modal .tc-auth-minecraft {
+        min-height: 42px;
+        padding: 10px 12px;
+        border: 1px solid #31566b;
+        border-radius: 9px;
+        background: #102434;
+        color: #bdefff;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      #tornadomc-account-modal .tc-auth-minecraft:hover { background: #17364b; }
       #tornadomc-account-modal .tc-auth-submit {
         display: flex;
         min-height: 48px;
