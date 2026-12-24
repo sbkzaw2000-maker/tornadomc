@@ -64,8 +64,8 @@ const discordChannelId = process.env.DISCORD_CHANNEL_ID;
 
 const cookieName = 'tornadocode_session';
 
-const sessionLifetimeMs =
-  7 * 24 * 60 * 60 * 1000;
+const sessionLifetimeMs = 24 * 60 * 60 * 1000;
+const rememberedSessionLifetimeMs = 30 * 24 * 60 * 60 * 1000;
 
 const sameSite = (
   process.env.SESSION_SAME_SITE || 'none'
@@ -157,16 +157,20 @@ async function initializeDatabase() {
       token_hash TEXT PRIMARY KEY,
       user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
       csrf_token TEXT NOT NULL,
-      expires_at BIGINT NOT NULL
+      expires_at BIGINT NOT NULL,
+      remember_me BOOLEAN NOT NULL DEFAULT FALSE
     );
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS remember_me BOOLEAN NOT NULL DEFAULT FALSE;
 
     CREATE TABLE IF NOT EXISTS discord_oauth_states (
       state_hash TEXT PRIMARY KEY,
       session_hash TEXT,
       user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
       flow_type TEXT NOT NULL DEFAULT 'link',
-      expires_at BIGINT NOT NULL
+      expires_at BIGINT NOT NULL,
+      remember_me BOOLEAN NOT NULL DEFAULT FALSE
     );
+    ALTER TABLE discord_oauth_states ADD COLUMN IF NOT EXISTS remember_me BOOLEAN NOT NULL DEFAULT FALSE;
 
     -- Migracja istniejącej tabeli OAuth, która wcześniej obsługiwała tylko łączenie kont.
     ALTER TABLE discord_oauth_states ALTER COLUMN session_hash DROP NOT NULL;
@@ -198,13 +202,13 @@ function timingSafeEqualText(left, right) {
   );
 }
 
-function setSessionCookie(res, token) {
+function setSessionCookie(res, token, rememberMe = false) {
   const secure = process.env.NODE_ENV === 'production';
-
+  const lifetime = rememberMe ? rememberedSessionLifetimeMs : sessionLifetimeMs;
   const parts = [
     `${cookieName}=${encodeURIComponent(token)}`,
     'Path=/',
-    `Max-Age=${Math.floor(sessionLifetimeMs / 1000)}`,
+    `Max-Age=${Math.floor(lifetime / 1000)}`,
     'HttpOnly',
     `SameSite=${sameSite[0].toUpperCase()}${sameSite.slice(1)}`
   ];
@@ -244,25 +248,15 @@ function readCookie(req, name) {
   return null;
 }
 
-async function createSession(userId = null) {
+async function createSession(userId = null, rememberMe = false) {
   const token = crypto.randomBytes(32).toString('base64url');
-
   const csrfToken = crypto.randomBytes(32).toString('base64url');
-
-  const expiresAt = Date.now() + sessionLifetimeMs;
-
+  const expiresAt = Date.now() + (rememberMe ? rememberedSessionLifetimeMs : sessionLifetimeMs);
   const tokenHash = hash(token);
-
   await pool.query(
-    `INSERT INTO sessions
-       (token_hash, user_id, csrf_token, expires_at)
-     VALUES ($1, $2, $3, $4)`,
-    [
-      tokenHash,
-      userId,
-      csrfToken,
-      expiresAt
-    ]
+    `INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at, remember_me)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [tokenHash, userId, csrfToken, expiresAt, rememberMe]
   );
 
   return {
@@ -349,14 +343,6 @@ app.post('/api/minecraft/link-codes', minecraftCodeRateLimit, async (req, res, n
     }
     if (!/^[A-Za-z0-9_]{3,16}$/.test(minecraftUsername)) {
       return res.status(400).json({ error: 'Nieprawidłowy nick Minecraft.' });
-    }
-
-    const alreadyLinked = await pool.query(
-      'SELECT id FROM users WHERE minecraft_uuid = $1 LIMIT 1',
-      [minecraftUuid]
-    );
-    if (alreadyLinked.rows.length) {
-      return res.status(409).json({ error: 'To konto Minecraft jest już połączone z kontem strony.' });
     }
 
     const now = Date.now();
@@ -459,7 +445,7 @@ app.use('/api', async (req, res, next) => {
 
     if (token) {
       const result = await pool.query(
-        `SELECT token_hash, user_id, csrf_token, expires_at
+        `SELECT token_hash, user_id, csrf_token, expires_at, remember_me
          FROM sessions
          WHERE token_hash = $1`,
         [hash(token)]
@@ -481,32 +467,21 @@ app.use('/api', async (req, res, next) => {
     }
 
     if (!session) {
-      const freshSession = await createSession();
-
-      setSessionCookie(
-        res,
-        freshSession.token
-      );
+      const freshSession = await createSession(null, false);
+      setSessionCookie(res, freshSession.token, false);
 
       session = {
         token_hash: freshSession.tokenHash,
         user_id: null,
         csrf_token: freshSession.csrfToken,
-        expires_at: freshSession.expiresAt
+        expires_at: freshSession.expiresAt,
+        remember_me: false
       };
     } else {
-      session.expires_at =
-        Date.now() + sessionLifetimeMs;
-
-      await pool.query(
-        `UPDATE sessions
-         SET expires_at = $1
-         WHERE token_hash = $2`,
-        [
-          session.expires_at,
-          session.token_hash
-        ]
-      );
+      const rememberMe = Boolean(session.remember_me);
+      session.expires_at = Date.now() + (rememberMe ? rememberedSessionLifetimeMs : sessionLifetimeMs);
+      await pool.query(`UPDATE sessions SET expires_at = $1 WHERE token_hash = $2`, [session.expires_at, session.token_hash]);
+      setSessionCookie(res, token, rememberMe);
     }
 
     req.authSession = session;
@@ -570,7 +545,7 @@ function publicUser(user) {
   }
 
   return {
-    email: user.email,
+    email: typeof user.email === 'string' && user.email.endsWith('@accounts.tornadomc.invalid') ? null : user.email,
     discordLinked: Boolean(user.discord_id),
     discordId: user.discord_id || null,
     discordUsername: user.discord_username || null,
@@ -585,24 +560,22 @@ function publicUser(user) {
   };
 }
 
-async function rotateSession(req, res, userId) {
-  const session = await createSession(userId);
+async function rotateSession(req, res, userId, rememberMe = false) {
+  const session = await createSession(userId, rememberMe);
 
   await pool.query(
     'DELETE FROM sessions WHERE token_hash = $1',
     [req.authSession.token_hash]
   );
 
-  setSessionCookie(
-    res,
-    session.token
-  );
+  setSessionCookie(res, session.token, rememberMe);
 
   req.authSession = {
     token_hash: session.tokenHash,
     user_id: userId,
     csrf_token: session.csrfToken,
-    expires_at: session.expiresAt
+    expires_at: session.expiresAt,
+    remember_me: rememberMe
   };
 
   return session;
@@ -762,6 +735,59 @@ app.post('/api/minecraft/link', authRateLimit, requireCsrf, requireUser, async (
   }
 });
 
+app.post('/api/auth/minecraft-code', authRateLimit, requireCsrf, async (req, res, next) => {
+  const value = typeof req.body.code === 'string' ? req.body.code.trim().toUpperCase().replace(/^TM-/, '').replace(/-/g, '') : '';
+  if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10}$/.test(value)) {
+    return res.status(400).json({ error: 'Wpisz poprawny kod z komendy /strona.' });
+  }
+  const client = await pool.connect();
+  let open = false;
+  try {
+    await client.query('BEGIN'); open = true;
+    const found = await client.query('SELECT code_hash, minecraft_uuid, minecraft_username, expires_at FROM minecraft_link_codes WHERE code_hash = $1 FOR UPDATE', [hash(value)]);
+    const code = found.rows[0];
+    if (!code) {
+      await client.query('ROLLBACK'); open = false;
+      return res.status(404).json({ error: 'Kod jest nieprawidłowy lub został już wykorzystany.' });
+    }
+    if (Number(code.expires_at) <= Date.now()) {
+      await client.query('DELETE FROM minecraft_link_codes WHERE code_hash = $1', [code.code_hash]);
+      await client.query('COMMIT'); open = false;
+      return res.status(410).json({ error: 'Kod wygasł. Wygeneruj nowy przez /strona.' });
+    }
+    let account = null;
+    const linked = await client.query('SELECT id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at FROM users WHERE minecraft_uuid = $1 FOR UPDATE', [code.minecraft_uuid]);
+    if (linked.rows.length) {
+      account = linked.rows[0];
+    } else if (req.authSession.user_id) {
+      const current = await client.query('SELECT id, email, minecraft_uuid FROM users WHERE id = $1 FOR UPDATE', [req.authSession.user_id]);
+      const currentUser = current.rows[0];
+      if (!currentUser) {
+        await client.query('ROLLBACK'); open = false;
+        return res.status(401).json({ error: 'Sesja wygasła. Zaloguj się ponownie.' });
+      }
+      if (currentUser.minecraft_uuid && currentUser.minecraft_uuid !== code.minecraft_uuid) {
+        await client.query('ROLLBACK'); open = false;
+        return res.status(409).json({ error: 'To konto strony ma już przypisane inne konto Minecraft.' });
+      }
+      const updated = await client.query('UPDATE users SET minecraft_uuid = $1, minecraft_username = $2 WHERE id = $3 RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at', [code.minecraft_uuid, code.minecraft_username, currentUser.id]);
+      account = updated.rows[0];
+    } else {
+      const syntheticEmail = 'mc-' + code.minecraft_uuid + '@accounts.tornadomc.invalid';
+      const created = await client.query('INSERT INTO users (email, password_hash, minecraft_uuid, minecraft_username, created_at) VALUES ($1, NULL, $2, $3, $4) RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at', [syntheticEmail, code.minecraft_uuid, code.minecraft_username, Date.now()]);
+      account = created.rows[0];
+    }
+    await client.query('DELETE FROM minecraft_link_codes WHERE code_hash = $1', [code.code_hash]);
+    await client.query('COMMIT'); open = false;
+    const session = await rotateSession(req, res, account.id, req.body.rememberMe === true);
+    return res.json({ csrfToken: session.csrfToken, user: publicUser(account), minecraft: { uuid: code.minecraft_uuid, username: code.minecraft_username }, created: !linked.rows.length && !req.authSession.user_id });
+  } catch (error) {
+    if (open) { try { await client.query('ROLLBACK'); } catch {} }
+    if (error && error.code === '23505') return res.status(409).json({ error: 'To konto Minecraft jest już przypisane do innego konta.' });
+    next(error);
+  } finally { client.release(); }
+});
+
 app.post(
   '/api/auth/register',
   authRateLimit,
@@ -825,11 +851,7 @@ app.post(
         throw error;
       }
 
-      const session = await rotateSession(
-        req,
-        res,
-        userResult.rows[0].id
-      );
+      const session = await rotateSession(req, res, userResult.rows[0].id, req.body.rememberMe === true);
 
       res.status(201).json({
         csrfToken: session.csrfToken,
@@ -888,11 +910,7 @@ app.post(
         });
       }
 
-      const session = await rotateSession(
-        req,
-        res,
-        user.id
-      );
+      const session = await rotateSession(req, res, user.id, req.body.rememberMe === true);
 
       res.json({
         csrfToken: session.csrfToken,
@@ -947,12 +965,13 @@ app.post(
 
       await pool.query(
         `INSERT INTO discord_oauth_states
-           (state_hash, session_hash, user_id, flow_type, expires_at)
-         VALUES ($1, $2, NULL, 'login', $3)`,
+           (state_hash, session_hash, user_id, flow_type, expires_at, remember_me)
+         VALUES ($1, $2, NULL, 'login', $3, $4)`,
         [
           hash(state),
           req.authSession.token_hash,
-          Date.now() + 10 * 60 * 1000
+          Date.now() + 10 * 60 * 1000,
+          req.body.rememberMe === true
         ]
       );
 
@@ -1262,7 +1281,7 @@ app.get(
         client.release();
       }
 
-      await rotateSession(req, res, accountId);
+      await rotateSession(req, res, accountId, stateRow.remember_me === true);
       return redirectToFrontend(res, 'logged-in');
     } catch (error) {
       next(error);
