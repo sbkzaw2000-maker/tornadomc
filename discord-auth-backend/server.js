@@ -203,7 +203,10 @@ function timingSafeEqualText(left, right) {
 }
 
 function setSessionCookie(res, token, rememberMe = false) {
-  const secure = process.env.NODE_ENV === 'production';
+  // Render API działa po HTTPS, nawet gdy NODE_ENV nie jest ustawione.
+  // SameSite=None wymaga Secure, a Partitioned pozwala Chrome zachować
+  // sesję podczas żądań cross-site z GitHub Pages.
+  const secure = apiBaseUrl.startsWith('https://');
   const lifetime = rememberMe ? rememberedSessionLifetimeMs : sessionLifetimeMs;
   const parts = [
     `${cookieName}=${encodeURIComponent(token)}`,
@@ -215,6 +218,10 @@ function setSessionCookie(res, token, rememberMe = false) {
 
   if (secure) {
     parts.push('Secure');
+  }
+
+  if (secure && sameSite === 'none') {
+    parts.push('Partitioned');
   }
 
   res.setHeader(
