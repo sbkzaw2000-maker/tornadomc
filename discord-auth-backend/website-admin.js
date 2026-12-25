@@ -249,7 +249,7 @@ function attachWebsiteAdminRoutes(app, options) {
   // Brak połączonego Discorda lub zablokowane DM nie wpływa na zapis odpowiedzi.
   async function sendTicketReplyNotification(ticket) {
     const discordId = String(ticket.discordId || '');
-    if (!/^\\d{17,20}$/.test(discordId)) {
+    if (!/^\d{17,20}$/.test(discordId)) {
       console.log('[TornadoMC] Pominięto DM dla ticketa #' + ticket.id + ' — użytkownik nie ma połączonego Discorda.');
       return false;
     }
