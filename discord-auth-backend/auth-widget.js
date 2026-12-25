@@ -967,7 +967,7 @@
       return;
     }
 
-    const email = String(user.email || 'Moje konto');
+    const profileLabel = 'Moje konto';
     const profileButton = document.createElement('button');
     profileButton.type = 'button';
     profileButton.className = 'tc-profile-trigger';
@@ -977,13 +977,13 @@
     const avatar = document.createElement('span');
     avatar.className = 'tc-profile-avatar';
     avatar.setAttribute('aria-hidden', 'true');
-    avatar.textContent = (email.trim()[0] || 'T').toUpperCase();
+    avatar.textContent = 'T';
 
     const meta = document.createElement('span');
     meta.className = 'tc-profile-meta';
     const name = document.createElement('span');
     name.className = 'tc-profile-name';
-    name.textContent = email;
+    name.textContent = profileLabel;
     meta.append(name);
 
     const chevron = document.createElement('span');
