@@ -166,7 +166,7 @@
       target.replaceChildren(...items.map(item => {
         const card = document.createElement('article'); card.className='content-card';
         const meta = document.createElement('div'); meta.className='meta';
-        meta.textContent = type === 'events' ? [item.event_date ? new Date(item.event_date).toLocaleString('pl-PL') : '', item.status || 'Nadchodzący'].filter(Boolean).join(' • ') : (item.created_at ? new Date(Number(item.created_at)).toLocaleDateString('pl-PL') : 'Aktualizacja');
+        meta.textContent = type === 'events' ? [item.event_date ? new Date(Number(item.event_date)).toLocaleString('pl-PL', { timeZone: 'Europe/Warsaw' }) : '', item.status || 'Nadchodzący'].filter(Boolean).join(' • ') : (item.created_at ? new Date(Number(item.created_at)).toLocaleDateString('pl-PL') : 'Aktualizacja');
         const title = document.createElement('h3'); title.textContent=item.title;
         const desc = document.createElement('p'); desc.textContent=item.description;
         card.append(meta,title,desc);
