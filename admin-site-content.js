@@ -94,9 +94,12 @@
     form.elements.reward.value = item.reward || '';
 
     if (form.elements.eventDate) {
-      form.elements.eventDate.value = item.event_date
-        ? new Date(item.event_date - new Date(item.event_date).getTimezoneOffset() * 60000)
-            .toISOString().slice(0, 16)
+      // datetime-local expects local wall-clock time, not UTC.
+      const date = item.event_date ? new Date(Number(item.event_date)) : null;
+      const pad = (value) => String(value).padStart(2, '0');
+      form.elements.eventDate.value = date
+        ? date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' +
+          pad(date.getDate()) + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes())
         : '';
     }
     if (form.elements.status) form.elements.status.value = item.status || 'Nadchodzący';
@@ -114,6 +117,17 @@
       const data = Object.fromEntries(new FormData(form));
       const id = data.id;
       delete data.id;
+
+      // datetime-local has no timezone suffix. Convert it in the browser to
+      // an ISO UTC timestamp before sending it to Render, whose timezone may be UTC.
+      if (data.eventDate) {
+        const localDate = new Date(data.eventDate);
+        if (!Number.isFinite(localDate.getTime())) {
+          setStatus('Nieprawidłowa data lub godzina eventu.');
+          return;
+        }
+        data.eventDate = localDate.toISOString();
+      }
 
       try {
         await request('/site-content/' + type + (id ? '/' + encodeURIComponent(id) : ''), {
