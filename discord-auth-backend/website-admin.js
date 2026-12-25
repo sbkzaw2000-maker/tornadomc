@@ -19,6 +19,7 @@ const {
 
 const TICKET_LOG_CHANNEL_ID = '1521830389641908326';
 const TICKET_STAFF_PANEL_URL = 'https://sbkzaw2000-maker.github.io/tornadomc/ticket-staff.html';
+const TICKET_USER_PAGE_URL = 'https://sbkzaw2000-maker.github.io/tornadomc/tickets.html';
 
 const MAX_TICKET_FILES = 5;
 const MAX_TICKET_FILE_SIZE = 5 * 1024 * 1024;
@@ -241,6 +242,52 @@ function attachWebsiteAdminRoutes(app, options) {
       console.log('[TornadoMC] Wysłano powiadomienie o nowym tickecie #' + ticket.id + ' na kanał ' + TICKET_LOG_CHANNEL_ID + '.');
     } catch (error) {
       console.error('[TornadoMC] Nie udało się wysłać powiadomienia o nowym tickecie #' + ticket.id + ':', error.message);
+    }
+  }
+
+  // Prywatne powiadomienie dla autora ticketa po odpowiedzi obsługi.
+  // Brak połączonego Discorda lub zablokowane DM nie wpływa na zapis odpowiedzi.
+  async function sendTicketReplyNotification(ticket) {
+    const discordId = String(ticket.discordId || '');
+    if (!/^\\d{17,20}$/.test(discordId)) {
+      console.log('[TornadoMC] Pominięto DM dla ticketa #' + ticket.id + ' — użytkownik nie ma połączonego Discorda.');
+      return false;
+    }
+
+    try {
+      if (!bot || !bot.users) {
+        throw new Error('Klient Discord nie jest dostępny.');
+      }
+
+      const clip = (value, limit) => {
+        const text = String(value || '').trim();
+        if (!text) return '—';
+        return text.length > limit ? text.slice(0, limit - 1) + '…' : text;
+      };
+
+      const recipient = await bot.users.fetch(discordId);
+      const embed = new EmbedBuilder()
+        .setColor(0x54d5ff)
+        .setTitle('💬 Nowa odpowiedź w tickecie #' + ticket.id)
+        .setURL(TICKET_USER_PAGE_URL)
+        .setDescription('Obsługa TornadoMC odpowiedziała na Twoje zgłoszenie. Pełną rozmowę znajdziesz na stronie ticketów.')
+        .addFields(
+          { name: 'Temat', value: clip(ticket.subject, 200), inline: false },
+          { name: 'Odpowiedź obsługi', value: clip(ticket.message, 1000), inline: false }
+        )
+        .setFooter({ text: 'TornadoMC • System Ticketów' })
+        .setTimestamp(new Date(Number(ticket.createdAt) || Date.now()));
+
+      await recipient.send({
+        embeds: [embed],
+        allowedMentions: { parse: [] }
+      });
+
+      console.log('[TornadoMC] Wysłano DM o odpowiedzi w tickecie #' + ticket.id + ' do Discord ID ' + discordId + '.');
+      return true;
+    } catch (error) {
+      console.warn('[TornadoMC] Nie udało się wysłać DM o odpowiedzi w tickecie #' + ticket.id + ':', error.message);
+      return false;
     }
   }
 
@@ -1218,8 +1265,20 @@ function attachWebsiteAdminRoutes(app, options) {
         [now, ticketId]
       );
       await client.query('COMMIT');
+      client.release();
+      client = null;
+
       if (!req.isTicketStaffOnly) await writeAudit(req, null, `Odpowiedziano na ticket #${ticketId}`, message.slice(0, 180));
-      res.json({ ok: true });
+
+      const discordNotificationSent = await sendTicketReplyNotification({
+        id: String(ticketId),
+        discordId: found.rows[0].discord_id,
+        subject: found.rows[0].subject,
+        message: message || 'Obsługa dodała załączniki do zgłoszenia.',
+        createdAt: now
+      });
+
+      res.json({ ok: true, discordNotificationSent });
     } catch (error) {
       if (client) await client.query('ROLLBACK').catch(() => {});
       next(error);
