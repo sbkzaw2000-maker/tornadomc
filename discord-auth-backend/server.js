@@ -577,6 +577,7 @@ function publicUser(user) {
 
   return {
     email: typeof user.email === 'string' && user.email.endsWith('@accounts.tornadomc.invalid') ? null : user.email,
+    hasPassword: user.has_password === true || Boolean(user.password_hash),
     discordLinked: Boolean(user.discord_id),
     discordId: user.discord_id || null,
     discordUsername: user.discord_username || null,
@@ -657,7 +658,8 @@ app.get('/api/auth/session', async (req, res, next) => {
     if (req.authSession.user_id) {
       const result = await pool.query(
         `SELECT email, discord_id, discord_username, discord_global_name,
-                minecraft_uuid, minecraft_username, created_at
+                minecraft_uuid, minecraft_username, created_at,
+                (password_hash IS NOT NULL AND password_hash <> '') AS has_password
          FROM users
          WHERE id = $1`,
         [req.authSession.user_id]
@@ -788,9 +790,9 @@ app.post('/api/auth/minecraft-code', authRateLimit, requireCsrf, async (req, res
     }
     let account = null;
     let createdNewAccount = false;
-    const linked = await client.query('SELECT id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at FROM users WHERE minecraft_uuid = $1 FOR UPDATE', [code.minecraft_uuid]);
+    const linked = await client.query('SELECT id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password FROM users WHERE minecraft_uuid = $1 FOR UPDATE', [code.minecraft_uuid]);
     if (linked.rows.length) {
-      const refreshed = await client.query('UPDATE users SET minecraft_username = $1 WHERE id = $2 RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at', [code.minecraft_username, linked.rows[0].id]);
+      const refreshed = await client.query('UPDATE users SET minecraft_username = $1 WHERE id = $2 RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password', [code.minecraft_username, linked.rows[0].id]);
       account = refreshed.rows[0];
     } else if (req.authSession.user_id) {
       const current = await client.query('SELECT id, email, minecraft_uuid FROM users WHERE id = $1 FOR UPDATE', [req.authSession.user_id]);
@@ -803,11 +805,11 @@ app.post('/api/auth/minecraft-code', authRateLimit, requireCsrf, async (req, res
         await client.query('ROLLBACK'); open = false;
         return res.status(409).json({ error: 'To konto strony ma już przypisane inne konto Minecraft.' });
       }
-      const updated = await client.query('UPDATE users SET minecraft_uuid = $1, minecraft_username = $2 WHERE id = $3 RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at', [code.minecraft_uuid, code.minecraft_username, currentUser.id]);
+      const updated = await client.query('UPDATE users SET minecraft_uuid = $1, minecraft_username = $2 WHERE id = $3 RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password', [code.minecraft_uuid, code.minecraft_username, currentUser.id]);
       account = updated.rows[0];
     } else {
       const syntheticEmail = 'mc-' + code.minecraft_uuid + '@accounts.tornadomc.invalid';
-      const created = await client.query('INSERT INTO users (email, password_hash, minecraft_uuid, minecraft_username, created_at) VALUES ($1, NULL, $2, $3, $4) RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at', [syntheticEmail, code.minecraft_uuid, code.minecraft_username, Date.now()]);
+      const created = await client.query('INSERT INTO users (email, password_hash, minecraft_uuid, minecraft_username, created_at) VALUES ($1, NULL, $2, $3, $4) RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password', [syntheticEmail, code.minecraft_uuid, code.minecraft_username, Date.now()]);
       account = created.rows[0];
       createdNewAccount = true;
     }
@@ -949,6 +951,82 @@ app.post(
       res.json({
         csrfToken: session.csrfToken,
         user: publicUser(user)
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+app.post(
+  '/api/auth/password',
+  authRateLimit,
+  requireCsrf,
+  requireUser,
+  async (req, res, next) => {
+    try {
+      const currentPassword =
+        typeof req.body.currentPassword === 'string'
+          ? req.body.currentPassword
+          : '';
+      const newPassword =
+        typeof req.body.newPassword === 'string'
+          ? req.body.newPassword
+          : '';
+
+      if (
+        newPassword.length < 12 ||
+        Buffer.byteLength(newPassword, 'utf8') > 72
+      ) {
+        return res.status(400).json({
+          error: 'Nowe hasło musi mieć co najmniej 12 znaków i maksymalnie 72 bajty.'
+        });
+      }
+
+      const passwordResult = await pool.query(
+        'SELECT password_hash FROM users WHERE id = $1',
+        [req.user.id]
+      );
+      const storedPasswordHash = passwordResult.rows[0]
+        ? passwordResult.rows[0].password_hash
+        : null;
+
+      if (typeof storedPasswordHash === 'string' && storedPasswordHash) {
+        const currentPasswordMatches = currentPassword
+          ? await bcrypt.compare(currentPassword, storedPasswordHash)
+          : false;
+
+        if (!currentPasswordMatches) {
+          return res.status(403).json({
+            error: 'Podaj poprawne obecne hasło, aby je zmienić.'
+          });
+        }
+      }
+
+      const passwordHash = await bcrypt.hash(newPassword, 12);
+      await pool.query(
+        'UPDATE users SET password_hash = $1 WHERE id = $2',
+        [passwordHash, req.user.id]
+      );
+
+      const updatedResult = await pool.query(
+        `SELECT email, discord_id, discord_username, discord_global_name,
+                minecraft_uuid, minecraft_username, created_at,
+                (password_hash IS NOT NULL AND password_hash <> '') AS has_password
+         FROM users
+         WHERE id = $1`,
+        [req.user.id]
+      );
+      const session = await rotateSession(
+        req,
+        res,
+        req.user.id,
+        req.authSession.remember_me === true
+      );
+
+      return res.json({
+        csrfToken: session.csrfToken,
+        user: publicUser(updatedResult.rows[0])
       });
     } catch (error) {
       next(error);
@@ -1420,7 +1498,8 @@ app.post('/api/auth/discord/complete', authRateLimit, async (req, res, next) => 
   try {
     const userResult = await pool.query(
       `SELECT email, discord_id, discord_username, discord_global_name,
-              minecraft_uuid, minecraft_username, created_at
+              minecraft_uuid, minecraft_username, created_at,
+              (password_hash IS NOT NULL AND password_hash <> '') AS has_password
        FROM users WHERE id = $1`,
       [ticketRow.user_id]
     );
