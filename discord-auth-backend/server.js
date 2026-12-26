@@ -445,14 +445,19 @@ app.post('/api/minecraft/stats', minecraftStatsRateLimit, async (req, res, next)
     }
     const now = Date.now();
     const result = await pool.query(
-      `UPDATE minecraft_server_stats
-       SET online_players = $1, max_players = $2,
-           peak_players = GREATEST(peak_players, $1), updated_at = $3
-       WHERE id = 1
+      `INSERT INTO minecraft_server_stats
+         (id, online_players, max_players, peak_players, updated_at)
+       VALUES (1, $1, $2, $1, $3)
+       ON CONFLICT (id) DO UPDATE SET
+         online_players = EXCLUDED.online_players,
+         max_players = EXCLUDED.max_players,
+         peak_players = GREATEST(minecraft_server_stats.peak_players, EXCLUDED.online_players),
+         updated_at = EXCLUDED.updated_at
        RETURNING online_players, max_players, peak_players, updated_at`,
       [online, max, now]
     );
     const row = result.rows[0];
+    if (!row) return res.status(500).json({ error: 'Nie udało się zapisać statystyk Minecraft.' });
     res.json({ ok: true, online: Number(row.online_players), max: Number(row.max_players), peak: Number(row.peak_players), updatedAt: Number(row.updated_at) });
   } catch (error) { next(error); }
 });
