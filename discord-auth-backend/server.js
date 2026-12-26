@@ -894,6 +894,7 @@ app.post(
 
         user: {
           email,
+          hasPassword: true,
           discordLinked: false,
           discordId: null,
           createdAt: Number(
