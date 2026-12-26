@@ -178,11 +178,27 @@ async function initializeDatabase() {
     ALTER TABLE discord_oauth_states ALTER COLUMN user_id DROP NOT NULL;
     ALTER TABLE discord_oauth_states ADD COLUMN IF NOT EXISTS flow_type TEXT NOT NULL DEFAULT 'link';
 
+    -- One-time handoff tickets bridge the Discord top-level callback back to GitHub Pages.
+    CREATE TABLE IF NOT EXISTS discord_oauth_tickets (
+      ticket_hash TEXT PRIMARY KEY,
+      session_hash TEXT,
+      user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
+      flow_type TEXT NOT NULL,
+      discord_id TEXT,
+      discord_username TEXT,
+      discord_global_name TEXT,
+      expires_at BIGINT NOT NULL,
+      remember_me BOOLEAN NOT NULL DEFAULT FALSE
+    );
+    ALTER TABLE discord_oauth_tickets ADD COLUMN IF NOT EXISTS remember_me BOOLEAN NOT NULL DEFAULT FALSE;
+
     CREATE INDEX IF NOT EXISTS sessions_expiry
       ON sessions(expires_at);
 
     CREATE INDEX IF NOT EXISTS oauth_states_expiry
       ON discord_oauth_states(expires_at);
+    CREATE INDEX IF NOT EXISTS oauth_tickets_expiry
+      ON discord_oauth_tickets(expires_at);
   `);
 }
 
@@ -1058,18 +1074,28 @@ app.post(
   }
 );
 
-function redirectToFrontend(res, result) {
+function redirectToFrontend(res, result, extraParams = {}) {
   const target = new URL(frontendUrl);
+  target.searchParams.set('discord', result);
 
-  target.searchParams.set(
-    'discord',
-    result
-  );
+  for (const [key, value] of Object.entries(extraParams)) {
+    if (typeof value === 'string' && value) target.searchParams.set(key, value);
+  }
 
-  res.redirect(
-    303,
-    target.toString()
+  res.redirect(303, target.toString());
+}
+
+async function createDiscordOAuthTicket({ sessionHash = null, userId, flowType, discordId = null, discordUsername = null, discordGlobalName = null, rememberMe = false }) {
+  const ticket = crypto.randomBytes(32).toString('base64url');
+  await pool.query(
+    `INSERT INTO discord_oauth_tickets
+       (ticket_hash, session_hash, user_id, flow_type, discord_id,
+        discord_username, discord_global_name, expires_at, remember_me)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [hash(ticket), sessionHash, userId, flowType, discordId, discordUsername,
+      discordGlobalName, Date.now() + 2 * 60 * 1000, rememberMe]
   );
+  return ticket;
 }
 
 app.get(
@@ -1097,24 +1123,24 @@ app.get(
         [stateHash]
       );
 
-      if (
-        !stateRow ||
-        Number(stateRow.expires_at) <= Date.now() ||
-        stateRow.session_hash !== req.authSession.token_hash
-      ) {
+      if (!stateRow || Number(stateRow.expires_at) <= Date.now()) {
+        console.warn('[Discord OAuth] Callback rejected: state missing or expired.');
         return redirectToFrontend(res, 'error');
       }
 
+      // The callback is a top-level navigation on onrender.com, while the
+      // original session cookie is partitioned under the GitHub Pages site.
+      // Validate the one-time OAuth state here; validate the original session
+      // later during the ticket exchange on the frontend origin.
       const flowType = stateRow.flow_type || 'link';
       if (flowType === 'link') {
-        if (
-          !req.authSession.user_id ||
-          String(stateRow.user_id) !== String(req.authSession.user_id)
-        ) {
+        if (!stateRow.session_hash || !stateRow.user_id) {
+          console.warn('[Discord OAuth] Link callback rejected: missing session/account binding.');
           return redirectToFrontend(res, 'error');
         }
       } else if (flowType === 'login') {
-        if (stateRow.user_id !== null || req.authSession.user_id) {
+        if (stateRow.user_id !== null || !stateRow.session_hash) {
+          console.warn('[Discord OAuth] Login callback rejected: invalid state payload.');
           return redirectToFrontend(res, 'error');
         }
       } else {
@@ -1172,29 +1198,16 @@ app.get(
         : null;
 
       if (flowType === 'link') {
-        try {
-          const update = await pool.query(
-            `UPDATE users
-             SET discord_id = $1,
-                 discord_username = $3,
-                 discord_global_name = $4
-             WHERE id = $2
-               AND (discord_id IS NULL OR discord_id = $1)
-             RETURNING id`,
-            [discordUser.id, stateRow.user_id, discordUsername, discordGlobalName]
-          );
-
-          if (update.rowCount !== 1) {
-            return redirectToFrontend(res, 'error');
-          }
-        } catch (error) {
-          if (error.code === '23505') {
-            return redirectToFrontend(res, 'error');
-          }
-          throw error;
-        }
-
-        return redirectToFrontend(res, 'linked');
+        const ticket = await createDiscordOAuthTicket({
+          sessionHash: stateRow.session_hash,
+          userId: stateRow.user_id,
+          flowType: 'link',
+          discordId: discordUser.id,
+          discordUsername,
+          discordGlobalName
+        });
+        console.log('[Discord OAuth] Link authorized by Discord; waiting for frontend session handoff.');
+        return redirectToFrontend(res, 'complete', { ticket });
       }
 
       // Logowanie przez Discord wymaga potwierdzonego adresu e-mail.
@@ -1299,13 +1312,123 @@ app.get(
         client.release();
       }
 
-      await rotateSession(req, res, accountId, stateRow.remember_me === true);
-      return redirectToFrontend(res, 'logged-in');
+      const ticket = await createDiscordOAuthTicket({
+        userId: accountId,
+        flowType: 'login',
+        rememberMe: stateRow.remember_me === true
+      });
+      console.log('[Discord OAuth] Login authorized by Discord; one-time frontend handoff ticket created.');
+      return redirectToFrontend(res, 'complete', { ticket });
     } catch (error) {
       next(error);
     }
   }
 );
+
+// Finish OAuth on the original frontend site so the browser stores the
+// Partitioned session cookie in the same top-level-site partition used by the app.
+app.post('/api/auth/discord/complete', authRateLimit, async (req, res, next) => {
+  const rawTicket = typeof req.body.ticket === 'string' ? req.body.ticket.trim() : '';
+  if (!/^[A-Za-z0-9_-]{40,60}$/.test(rawTicket)) {
+    return res.status(400).json({ error: 'Kod logowania Discord jest nieprawidłowy lub wygasł.' });
+  }
+
+  const client = await pool.connect();
+  let ticketRow = null;
+  try {
+    await client.query('BEGIN');
+    const ticketResult = await client.query(
+      `SELECT ticket_hash, session_hash, user_id, flow_type, discord_id,
+              discord_username, discord_global_name, expires_at, remember_me
+       FROM discord_oauth_tickets
+       WHERE ticket_hash = $1 AND expires_at > $2
+       FOR UPDATE`,
+      [hash(rawTicket), Date.now()]
+    );
+    ticketRow = ticketResult.rows[0] || null;
+
+    if (!ticketRow) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Kod logowania Discord wygasł lub został już wykorzystany. Rozpocznij logowanie ponownie.' });
+    }
+
+    if (ticketRow.flow_type === 'link') {
+      if (
+        !req.authSession.user_id ||
+        String(ticketRow.user_id) !== String(req.authSession.user_id) ||
+        ticketRow.session_hash !== req.authSession.token_hash
+      ) {
+        await client.query('ROLLBACK');
+        console.warn('[Discord OAuth] Link handoff rejected: original account session is missing or changed.');
+        return res.status(403).json({ error: 'Sesja konta wygasła podczas łączenia Discorda. Zaloguj się ponownie i spróbuj połączyć konto.' });
+      }
+
+      try {
+        const update = await client.query(
+          `UPDATE users
+           SET discord_id = $1,
+               discord_username = $2,
+               discord_global_name = $3
+           WHERE id = $4
+             AND (discord_id IS NULL OR discord_id = $1)
+           RETURNING id`,
+          [ticketRow.discord_id, ticketRow.discord_username, ticketRow.discord_global_name, ticketRow.user_id]
+        );
+        if (update.rowCount !== 1) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ error: 'To konto Discord jest już połączone z innym kontem TornadoMC.' });
+        }
+      } catch (error) {
+        if (error.code === '23505') {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ error: 'To konto Discord jest już połączone z innym kontem TornadoMC.' });
+        }
+        throw error;
+      }
+
+      await client.query('DELETE FROM discord_oauth_tickets WHERE ticket_hash = $1', [ticketRow.ticket_hash]);
+      await client.query('COMMIT');
+      return res.json({ linked: true });
+    }
+
+    if (ticketRow.flow_type !== 'login' || !ticketRow.user_id) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Nieprawidłowy typ kodu logowania Discord.' });
+    }
+
+    if (req.authSession.user_id && String(req.authSession.user_id) !== String(ticketRow.user_id)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'W tej przeglądarce jest już zalogowane inne konto. Wyloguj się i spróbuj ponownie.' });
+    }
+
+    await client.query('DELETE FROM discord_oauth_tickets WHERE ticket_hash = $1', [ticketRow.ticket_hash]);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  try {
+    const userResult = await pool.query(
+      `SELECT email, discord_id, discord_username, discord_global_name,
+              minecraft_uuid, minecraft_username, created_at
+       FROM users WHERE id = $1`,
+      [ticketRow.user_id]
+    );
+    const account = userResult.rows[0];
+    if (!account) return res.status(404).json({ error: 'Konto TornadoMC nie istnieje.' });
+
+    await rotateSession(req, res, ticketRow.user_id, ticketRow.remember_me === true);
+    return res.json({
+      csrfToken: req.authSession.csrf_token,
+      user: publicUser(account)
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // Kody nagród: realizacja kodu przez zalogowanego gracza.
 attachRedeemUserRoutes(app, { pool, rateLimit, requireUser, requireCsrf });
@@ -1355,6 +1478,8 @@ async function start() {
   const minecraftCodeCleanup = setInterval(() => {
     pool.query('DELETE FROM minecraft_link_codes WHERE expires_at <= $1 OR used_at IS NOT NULL', [Date.now()])
       .catch(error => console.error('Minecraft code cleanup failed:', error));
+    pool.query('DELETE FROM discord_oauth_tickets WHERE expires_at <= $1', [Date.now()])
+      .catch(error => console.error('Discord OAuth ticket cleanup failed:', error));
   }, 60 * 1000);
   minecraftCodeCleanup.unref?.();
   await initializeWebsiteAdmin(pool);
