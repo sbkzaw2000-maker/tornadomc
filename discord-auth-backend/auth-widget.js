@@ -1606,9 +1606,48 @@
 
   async function initialize() {
     const query = new URLSearchParams(window.location.search);
+    const discordResult = query.get('discord');
+    const discordTicket = query.get('ticket');
 
-    if (query.has('discord')) {
-      const discordResult = query.get('discord');
+    if (!apiBase) {
+      render();
+      showMessage('Ustaw adres API w pliku auth-config.js, aby uruchomić logowanie.');
+      return;
+    }
+
+    // Consume the one-time handoff ticket while GitHub Pages is the top-level
+    // site. This makes the browser store the Partitioned API cookie in the
+    // same cookie partition used by all subsequent TornadoMC API requests.
+    if (discordResult === 'complete' && discordTicket) {
+      query.delete('discord');
+      query.delete('ticket');
+      const cleanUrl = window.location.pathname
+        + (query.toString() ? '?' + query.toString() : '')
+        + window.location.hash;
+      window.history.replaceState({}, '', cleanUrl);
+
+      try {
+        const completion = await request('/api/auth/discord/complete', {
+          method: 'POST',
+          body: JSON.stringify({ ticket: discordTicket })
+        });
+        if (typeof completion.csrfToken === 'string' && completion.csrfToken) {
+          csrfToken = completion.csrfToken;
+        }
+        if (completion.user) {
+          user = completion.user;
+          showMessage('Zalogowano przez Discord. Konto jest gotowe do użycia.');
+        } else if (completion.linked) {
+          showMessage('Konto Discord zostało połączone.');
+        } else {
+          throw new Error('Serwer nie potwierdził zakończenia logowania Discord.');
+        }
+      } catch (error) {
+        showMessage(error instanceof Error
+          ? error.message
+          : 'Nie udało się dokończyć logowania Discord. Rozpocznij próbę ponownie.');
+      }
+    } else if (query.has('discord')) {
       const discordMessages = {
         linked: 'Konto Discord zostało połączone.',
         'logged-in': 'Zalogowano przez Discord. Konto jest gotowe do użycia.',
@@ -1619,16 +1658,11 @@
       showMessage(discordMessages[discordResult] || discordMessages.error);
 
       query.delete('discord');
+      query.delete('ticket');
       const cleanUrl = window.location.pathname
         + (query.toString() ? '?' + query.toString() : '')
         + window.location.hash;
       window.history.replaceState({}, '', cleanUrl);
-    }
-
-    if (!apiBase) {
-      render();
-      showMessage('Ustaw adres API w pliku auth-config.js, aby uruchomić logowanie.');
-      return;
     }
 
     try {
