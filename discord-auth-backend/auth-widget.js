@@ -1005,6 +1005,156 @@
     main.appendChild(button);
   }
 
+  function showPasswordModal() {
+    if (!user) return;
+
+    const hasPassword = user.hasPassword === true;
+    const previousFocus = document.activeElement;
+    const modal = document.createElement('div');
+    modal.id = 'tornadomc-account-modal';
+    modal.className = 'tc-account-pro';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'tc-password-title');
+
+    modal.innerHTML = `
+      <section class="tc-account-pro-card" style="width:min(520px, 100%);">
+        <div class="tc-account-pro-head">
+          <div>
+            <span class="tc-account-overline">TORNADOMC / BEZPIECZEŃSTWO</span>
+            <h2 class="tc-account-pro-title" id="tc-password-title">${hasPassword ? 'Zmień hasło' : 'Ustaw hasło'}</h2>
+          </div>
+          <button class="tc-account-pro-close" id="tc-password-close" type="button" aria-label="Zamknij">×</button>
+        </div>
+
+        <p class="tc-account-foot" style="margin:0 0 18px; font-size:13px; line-height:1.6;">
+          ${hasPassword
+            ? 'Potwierdź obecne hasło, a następnie wpisz nowe.'
+            : 'Twoje konto zostało utworzone przez Discord. Ustaw hasło, aby móc logować się również adresem e-mail.'}
+        </p>
+
+        <form class="tc-auth-form" id="tc-password-form">
+          ${hasPassword ? `
+            <div class="tc-auth-field">
+              <label for="tc-current-password">Obecne hasło</label>
+              <input class="tc-auth-input" id="tc-current-password" name="currentPassword"
+                type="password" autocomplete="current-password" required>
+            </div>
+          ` : ''}
+          <div class="tc-auth-field">
+            <label for="tc-new-password">Nowe hasło</label>
+            <input class="tc-auth-input" id="tc-new-password" name="newPassword"
+              type="password" autocomplete="new-password" minlength="12" maxlength="72" required>
+            <p class="tc-auth-hint">Minimum 12 znaków.</p>
+          </div>
+          <div class="tc-auth-field">
+            <label for="tc-confirm-password">Powtórz nowe hasło</label>
+            <input class="tc-auth-input" id="tc-confirm-password" name="confirmPassword"
+              type="password" autocomplete="new-password" minlength="12" maxlength="72" required>
+          </div>
+          <div class="tc-account-actions">
+            <button class="tc-account-action tc-account-action-primary" id="tc-password-submit" type="submit">Zapisz hasło</button>
+            <button class="tc-account-action" id="tc-password-cancel" type="button">Wróć</button>
+          </div>
+          <p class="tc-auth-feedback" id="tc-password-feedback" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+    `;
+
+    document.body.appendChild(modal);
+
+    function close() {
+      modal.remove();
+      document.removeEventListener('keydown', onKeyDown);
+      if (previousFocus && typeof previousFocus.focus === 'function' && previousFocus.isConnected) {
+        previousFocus.focus();
+      }
+    }
+
+    function onKeyDown(event) {
+      if (event.key === 'Escape') close();
+      if (event.key === 'Tab') {
+        const focusable = Array.from(modal.querySelectorAll('button:not([disabled]), input:not([disabled])'));
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    }
+
+    const form = modal.querySelector('#tc-password-form');
+    const submitButton = modal.querySelector('#tc-password-submit');
+    const feedback = modal.querySelector('#tc-password-feedback');
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (loading) return;
+
+      const newPassword = form.elements.newPassword.value;
+      const confirmPassword = form.elements.confirmPassword.value;
+      if (newPassword !== confirmPassword) {
+        feedback.textContent = 'Wpisane hasła nie są takie same.';
+        feedback.dataset.state = 'error';
+        form.elements.confirmPassword.focus();
+        return;
+      }
+
+      loading = true;
+      submitButton.disabled = true;
+      submitButton.textContent = 'Zapisywanie…';
+      feedback.textContent = '';
+
+      try {
+        const data = await request('/api/auth/password', {
+          method: 'POST',
+          headers: { 'X-CSRF-Token': csrfToken },
+          body: JSON.stringify({
+            currentPassword: hasPassword ? form.elements.currentPassword.value : '',
+            newPassword
+          })
+        });
+
+        if (!data || !data.user || data.user.hasPassword !== true) {
+          throw new Error('Serwer nie potwierdził zapisania hasła.');
+        }
+
+        user = data.user;
+        close();
+        showMessage('Hasło zostało ustawione. Od teraz możesz logować się także adresem e-mail i hasłem.');
+        render();
+      } catch (error) {
+        feedback.textContent = error instanceof Error ? error.message : 'Nie udało się zapisać hasła.';
+        feedback.dataset.state = 'error';
+      } finally {
+        loading = false;
+        if (submitButton && submitButton.isConnected) {
+          submitButton.disabled = false;
+          submitButton.textContent = 'Zapisz hasło';
+        }
+      }
+    });
+
+    modal.querySelector('#tc-password-close').addEventListener('click', () => {
+      close();
+      showAccountModal();
+    });
+    modal.querySelector('#tc-password-cancel').addEventListener('click', () => {
+      close();
+      showAccountModal();
+    });
+    modal.addEventListener('click', event => {
+      if (event.target === modal) close();
+    });
+    document.addEventListener('keydown', onKeyDown);
+    (hasPassword ? form.elements.currentPassword : form.elements.newPassword).focus();
+  }
+
   function showAccountModal() {
     if (!user) return;
 
@@ -1097,6 +1247,7 @@
         <footer class="tc-account-pro-footer">
           <p class="tc-account-foot">Ustawienia i status są pobierane z serwera TornadoMC.</p>
           <div class="tc-account-actions">
+            <button class="tc-account-action" id="tc-account-password-action" type="button">Ustaw hasło</button>
             <button class="tc-account-action tc-account-action-primary" id="tc-account-discord-action" type="button"></button>
             <button class="tc-account-action" id="tc-account-close-action" type="button">Zamknij</button>
             <button class="tc-account-action tc-account-action-danger" id="tc-account-logout" type="button">Wyloguj się</button>
@@ -1126,6 +1277,13 @@
       ? 'Połączono'
       : 'Niepołączono';
     modal.querySelector('#tc-account-detail-created').textContent = createdAtText;
+
+    const passwordAction = modal.querySelector('#tc-account-password-action');
+    passwordAction.textContent = user.hasPassword ? 'Zmień hasło' : 'Ustaw hasło';
+    passwordAction.addEventListener('click', () => {
+      close();
+      showPasswordModal();
+    });
 
     const discordAction = modal.querySelector('#tc-account-discord-action');
     if (discordLinked) {
