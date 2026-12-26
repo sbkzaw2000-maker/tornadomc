@@ -77,15 +77,30 @@ async function redeemCodeForMinecraft(pool, { code, userId, minecraftUuid, minec
       throw redemptionError(410, 'Ten kod został już wykorzystany maksymalną liczbę razy.');
     }
 
-    const claim = await client.query(
-      `INSERT INTO redeem_code_claims (code_id, user_id, created_at)
+    // Jeden kod raz na konto Minecraft (UUID), także bez konta na stronie.
+    const uuidClaim = await client.query(
+      `INSERT INTO redeem_code_uuid_claims (code_id, minecraft_uuid, created_at)
        VALUES ($1, $2, $3)
-       ON CONFLICT (code_id, user_id) DO NOTHING
+       ON CONFLICT (code_id, minecraft_uuid) DO NOTHING
        RETURNING code_id`,
-      [row.id, userId, now]
+      [row.id, minecraftUuid, now]
     );
-    if (claim.rowCount === 0) {
+    if (uuidClaim.rowCount === 0) {
       throw redemptionError(409, 'Ten kod został już przez Ciebie wykorzystany.');
+    }
+
+    // Gracz z połączonym kontem: dodatkowo raz na konto strony.
+    if (userId !== null) {
+      const claim = await client.query(
+        `INSERT INTO redeem_code_claims (code_id, user_id, created_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (code_id, user_id) DO NOTHING
+         RETURNING code_id`,
+        [row.id, userId, now]
+      );
+      if (claim.rowCount === 0) {
+        throw redemptionError(409, 'Ten kod został już przez Ciebie wykorzystany.');
+      }
     }
 
     const commands = String(row.command || '').split(',').map(item => item.trim()).filter(Boolean);
@@ -140,7 +155,7 @@ async function initializeRedeemCodes(pool) {
       id BIGSERIAL PRIMARY KEY,
       code_id BIGINT REFERENCES redeem_codes(id) ON DELETE SET NULL,
       code_text TEXT NOT NULL,
-      user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
       minecraft_uuid TEXT NOT NULL,
       minecraft_username TEXT NOT NULL,
       command TEXT NOT NULL,
@@ -161,13 +176,29 @@ async function initializeRedeemCodes(pool) {
       PRIMARY KEY (code_id, user_id)
     );
 
+    ALTER TABLE redeem_redemptions ALTER COLUMN user_id DROP NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS redeem_code_uuid_claims (
+      code_id BIGINT NOT NULL REFERENCES redeem_codes(id) ON DELETE CASCADE,
+      minecraft_uuid TEXT NOT NULL,
+      created_at BIGINT NOT NULL,
+      PRIMARY KEY (code_id, minecraft_uuid)
+    );
+
+    INSERT INTO redeem_code_uuid_claims (code_id, minecraft_uuid, created_at)
+    SELECT code_id, LOWER(minecraft_uuid), MIN(created_at)
+      FROM redeem_redemptions
+     WHERE code_id IS NOT NULL
+     GROUP BY code_id, LOWER(minecraft_uuid)
+    ON CONFLICT (code_id, minecraft_uuid) DO NOTHING;
+
     ALTER TABLE redeem_redemptions
       DROP CONSTRAINT IF EXISTS redeem_redemptions_code_id_user_id_key;
 
     INSERT INTO redeem_code_claims (code_id, user_id, created_at)
     SELECT code_id, user_id, MIN(created_at)
       FROM redeem_redemptions
-     WHERE code_id IS NOT NULL
+     WHERE code_id IS NOT NULL AND user_id IS NOT NULL
      GROUP BY code_id, user_id
     ON CONFLICT (code_id, user_id) DO NOTHING;
 
@@ -250,13 +281,18 @@ function attachRedeemPluginRoutes(app, { pool, rateLimit, timingSafeEqualText })
   });
 
   // Komenda /kod w Minecraft: realizacja kodu bez sesji przeglądarki,
-  // ale wyłącznie z autoryzowanego pluginu i po UUID połączonym ze stroną.
+  // wyłącznie z autoryzowanego pluginu. Połączone konto NIE jest wymagane.
   const gameRedeemLimiter = rateLimit({
     windowMs: 60 * 1000,
-    limit: 12,
+    limit: 60,
     standardHeaders: 'draft-8',
     legacyHeaders: false
   });
+
+  // Ochrona przed zgadywaniem: max 5 błędnych kodów / 10 min na gracza.
+  const gameFailures = new Map();
+  const GAME_FAIL_LIMIT = 5;
+  const GAME_FAIL_WINDOW_MS = 10 * 60 * 1000;
 
   app.post('/api/minecraft/redeem-code', gameRedeemLimiter, async (req, res, next) => {
     try {
@@ -277,23 +313,43 @@ function attachRedeemPluginRoutes(app, { pool, rateLimit, timingSafeEqualText })
         return res.status(400).json({ error: 'Nie udało się rozpoznać konta Minecraft.' });
       }
 
-      const account = await pool.query(
-        'SELECT id, minecraft_uuid FROM users WHERE minecraft_uuid = $1 LIMIT 1',
-        [uuid]
-      );
-      const user = account.rows[0];
-      if (!user) {
-        return res.status(404).json({ error: 'Najpierw połącz konto Minecraft ze stroną przez /strona.' });
+      const now = Date.now();
+      let failed = gameFailures.get(uuid);
+      if (failed && failed.resetAt < now) {
+        gameFailures.delete(uuid);
+        failed = undefined;
+      }
+      if (failed && failed.count >= GAME_FAIL_LIMIT) {
+        return res.status(429).json({ error: 'Zbyt wiele błędnych kodów. Spróbuj ponownie za kilka minut.' });
       }
 
-      const result = await redeemCodeForMinecraft(pool, {
-        code,
-        userId: user.id,
-        minecraftUuid: user.minecraft_uuid,
-        minecraftUsername: username
-      });
+      // Konto strony jest opcjonalne: jeśli jest połączone, kod trafi do historii.
+      const account = await pool.query(
+        'SELECT id FROM users WHERE minecraft_uuid = $1 LIMIT 1',
+        [uuid]
+      );
+
+      let result;
+      try {
+        result = await redeemCodeForMinecraft(pool, {
+          code,
+          userId: account.rows[0] ? account.rows[0].id : null,
+          minecraftUuid: uuid,
+          minecraftUsername: username
+        });
+      } catch (error) {
+        if (error && error.status === 404) {
+          if (gameFailures.size > 5000) gameFailures.clear();
+          gameFailures.set(uuid, {
+            count: failed ? failed.count + 1 : 1,
+            resetAt: failed ? failed.resetAt : now + GAME_FAIL_WINDOW_MS
+          });
+        }
+        throw error;
+      }
       res.status(201).json({
         ok: true,
+        linked: Boolean(account.rows[0]),
         message: `Kod przyjęty! Wykonuję ${result.commandCount} komend(y).`
       });
     } catch (error) {
