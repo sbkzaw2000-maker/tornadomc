@@ -1079,7 +1079,14 @@ function redirectToFrontend(res, result, extraParams = {}) {
   target.searchParams.set('discord', result);
 
   for (const [key, value] of Object.entries(extraParams)) {
-    if (typeof value === 'string' && value) target.searchParams.set(key, value);
+    if (typeof value !== 'string' || !value) continue;
+    if (key === 'ticket') {
+      // Keep the one-time credential in the URL fragment: fragments are
+      // not sent in HTTP requests or Referer headers.
+      target.hash = new URLSearchParams({ 'discord-ticket': value }).toString();
+    } else {
+      target.searchParams.set(key, value);
+    }
   }
 
   res.redirect(303, target.toString());
