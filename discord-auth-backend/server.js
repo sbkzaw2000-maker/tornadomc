@@ -795,9 +795,9 @@ app.post('/api/auth/minecraft-code', authRateLimit, requireCsrf, async (req, res
     }
     let account = null;
     let createdNewAccount = false;
-    const linked = await client.query('SELECT id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password FROM users WHERE minecraft_uuid = $1 FOR UPDATE', [code.minecraft_uuid]);
+    const linked = await client.query(`SELECT id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password FROM users WHERE minecraft_uuid = $1 FOR UPDATE`, [code.minecraft_uuid]);
     if (linked.rows.length) {
-      const refreshed = await client.query('UPDATE users SET minecraft_username = $1 WHERE id = $2 RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password', [code.minecraft_username, linked.rows[0].id]);
+      const refreshed = await client.query(`UPDATE users SET minecraft_username = $1 WHERE id = $2 RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password`, [code.minecraft_username, linked.rows[0].id]);
       account = refreshed.rows[0];
     } else if (req.authSession.user_id) {
       const current = await client.query('SELECT id, email, minecraft_uuid FROM users WHERE id = $1 FOR UPDATE', [req.authSession.user_id]);
@@ -810,11 +810,11 @@ app.post('/api/auth/minecraft-code', authRateLimit, requireCsrf, async (req, res
         await client.query('ROLLBACK'); open = false;
         return res.status(409).json({ error: 'To konto strony ma już przypisane inne konto Minecraft.' });
       }
-      const updated = await client.query('UPDATE users SET minecraft_uuid = $1, minecraft_username = $2 WHERE id = $3 RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password', [code.minecraft_uuid, code.minecraft_username, currentUser.id]);
+      const updated = await client.query(`UPDATE users SET minecraft_uuid = $1, minecraft_username = $2 WHERE id = $3 RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password`, [code.minecraft_uuid, code.minecraft_username, currentUser.id]);
       account = updated.rows[0];
     } else {
       const syntheticEmail = 'mc-' + code.minecraft_uuid + '@accounts.tornadomc.invalid';
-      const created = await client.query('INSERT INTO users (email, password_hash, minecraft_uuid, minecraft_username, created_at) VALUES ($1, NULL, $2, $3, $4) RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password', [syntheticEmail, code.minecraft_uuid, code.minecraft_username, Date.now()]);
+      const created = await client.query(`INSERT INTO users (email, password_hash, minecraft_uuid, minecraft_username, created_at) VALUES ($1, NULL, $2, $3, $4) RETURNING id, email, discord_id, discord_username, discord_global_name, minecraft_uuid, minecraft_username, created_at, (password_hash IS NOT NULL AND password_hash <> '') AS has_password`, [syntheticEmail, code.minecraft_uuid, code.minecraft_username, Date.now()]);
       account = created.rows[0];
       createdNewAccount = true;
     }
