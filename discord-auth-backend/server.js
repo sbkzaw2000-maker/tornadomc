@@ -1328,7 +1328,7 @@ app.get(
 // Finish OAuth on the original frontend site so the browser stores the
 // Partitioned session cookie in the same top-level-site partition used by the app.
 app.post('/api/auth/discord/complete', authRateLimit, async (req, res, next) => {
-  const rawTicket = typeof req.body.ticket === 'string' ? req.body.ticket.trim() : '';
+  const rawTicket = req.body && typeof req.body.ticket === 'string' ? req.body.ticket.trim() : '';
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(rawTicket)) {
     return res.status(400).json({ error: 'Kod logowania Discord jest nieprawidłowy lub wygasł.' });
   }
