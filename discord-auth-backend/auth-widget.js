@@ -1606,8 +1606,9 @@
 
   async function initialize() {
     const query = new URLSearchParams(window.location.search);
+    const hashQuery = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const discordResult = query.get('discord');
-    const discordTicket = query.get('ticket');
+    const discordTicket = query.get('ticket') || hashQuery.get('discord-ticket');
 
     if (!apiBase) {
       render();
@@ -1621,9 +1622,10 @@
     if (discordResult === 'complete' && discordTicket) {
       query.delete('discord');
       query.delete('ticket');
+      hashQuery.delete('discord-ticket');
       const cleanUrl = window.location.pathname
         + (query.toString() ? '?' + query.toString() : '')
-        + window.location.hash;
+        + (hashQuery.toString() ? '#' + hashQuery.toString() : '');
       window.history.replaceState({}, '', cleanUrl);
 
       try {
