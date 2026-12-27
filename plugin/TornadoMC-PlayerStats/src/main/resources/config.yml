@@ -12,4 +12,4 @@ mode:
     - "world_nether"
     - "world_the_end"
 
-sync-interval-seconds: 60
+sync-interval-seconds: 10
