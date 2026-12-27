@@ -83,7 +83,8 @@
   function renderArmor(inventory) {
     const root=document.getElementById('armor-items'); root.replaceChildren();
     const armor=Array.isArray(inventory.armor)?inventory.armor:[];
-    for(let i=0;i<4;i++) root.append(itemElement(armor[i]||null));
+    const bySlot=new Map(armor.map(item=>[number(item.slot),item]));
+    for(let i=0;i<4;i++) root.append(itemElement(bySlot.get(i)||null));
     const offhand=document.createElement('div'); offhand.className='offhand-wrap';
     const label=document.createElement('h3'); label.textContent='Druga ręka';
     const grid=document.createElement('div'); grid.className='item-grid offhand-grid';
