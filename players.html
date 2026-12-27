@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100d09">
+  <meta name="description" content="Znajdź profil gracza TornadoMC i sprawdź jego statystyki AnarchiaFFA.">
+  <title>Gracze — TornadoMC</title>
+  <link rel="stylesheet" href="player.css">
+</head>
+<body class="search-page">
+  <nav class="top-nav">
+    <a class="brand" href="home.html" aria-label="TornadoMC — strona główna"><span class="brand-symbol">T</span><span>TORNADO<span class="brand-accent">MC</span></span></a>
+    <div class="nav-links"><a href="home.html">Strona główna</a><a class="active" href="players.html">Gracze</a><a href="https://dc.gg/tornadomc.pl">Discord</a></div>
+  </nav>
+  <main class="search-wrap">
+    <div class="eyebrow">TORNADOMC.PL / ANARCHIAFFA</div>
+    <h1>Profile <span>graczy</span></h1>
+    <p class="intro">Wyszukaj gracza i sprawdź jego statystyki, aktywność oraz ekwipunek z trybu AnarchiaFFA.</p>
+    <form class="search-card" id="player-search-form">
+      <label for="player-name">Nazwa gracza Minecraft</label>
+      <div class="search-row">
+        <input id="player-name" name="name" type="text" minlength="3" maxlength="16" pattern="[A-Za-z0-9_]{3,16}" autocomplete="off" placeholder="Np. Sebbeek" required>
+        <button type="submit">Szukaj profilu <span aria-hidden="true">↗</span></button>
+      </div>
+      <p class="form-hint">Wpisz nick dokładnie tak, jak w grze.</p>
+    </form>
+  </main>
+  <script>
+    document.getElementById('player-search-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      const name = document.getElementById('player-name').value.trim();
+      if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return;
+      window.location.href = 'player.html?name=' + encodeURIComponent(name);
+    });
+  </script>
+</body>
+</html>
