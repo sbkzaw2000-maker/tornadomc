@@ -1,4 +1,5 @@
 # Wpisz ten sam sekret w Render jako MINECRAFT_STATS_SECRET.
+# Zamiast wpisywać go tutaj możesz ustawić zmienną środowiskową MINECRAFT_STATS_SECRET na hostingu serwera.
 api:
   url: "https://tornadomc.onrender.com"
   secret: "CHANGE_ME"
