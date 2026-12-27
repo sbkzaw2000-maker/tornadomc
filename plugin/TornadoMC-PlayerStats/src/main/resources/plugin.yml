@@ -1,5 +1,5 @@
 name: TornadoMC-PlayerStats
-version: 1.4.0
+version: 1.5.0
 main: pl.tornadomc.playerstats.TornadoMCPlayerStats
 api-version: '1.21'
 softdepend: [PlaceholderAPI]
