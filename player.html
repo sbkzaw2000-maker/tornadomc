@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#100d09">
   <meta name="description" content="Profil gracza TornadoMC — statystyki trybu AnarchiaFFA.">
   <title>Profil gracza — TornadoMC</title>
-  <link rel="stylesheet" href="player.css">
+  <link rel="stylesheet" href="player.css?v=20261227-pvp-history">
 </head>
 <body class="profile-page">
   <nav class="top-nav">
@@ -62,12 +62,12 @@
         <div id="achievements" class="achievement-grid"></div>
       </section>
       <section class="panel section-panel">
-        <div class="section-title"><span class="title-icon">▦</span><h2>Ekwipunek</h2></div>
-        <div class="inventory-layout">
-          <div class="inventory-group"><h3>Główny ekwipunek</h3><div id="storage-items" class="item-grid storage-grid"></div></div>
-          <div class="inventory-group"><h3>Zbroja i druga ręka</h3><div id="armor-items" class="item-grid armor-grid"></div></div>
-        </div>
-        <div class="inventory-group ender-group"><h3>Enderchest</h3><div id="ender-items" class="item-grid storage-grid"></div></div>
+        <div class="section-title"><span class="title-icon">⚔</span><h2>Twoje ostatnie ofiary</h2></div>
+        <div id="recent-victims" class="recent-player-list"><p class="recent-empty">—</p></div>
+      </section>
+      <section class="panel section-panel">
+        <div class="section-title"><span class="title-icon">☠</span><h2>Ostatnio pokonali Cię</h2></div>
+        <div id="recent-killers" class="recent-player-list"><p class="recent-empty">—</p></div>
       </section>
         </div>
       </div>
@@ -78,6 +78,6 @@
     <a class="brand footer-brand" href="home.html">tornado<span>mc</span></a>
   </div>
   <script src="discord-auth-backend/auth-widget.js?v=20261227-private-minecraft-profile" defer></script>
-  <script src="player.js?v=20261227-live-profile" defer></script>
+  <script src="player.js?v=20261227-pvp-history" defer></script>
 </body>
 </html>
