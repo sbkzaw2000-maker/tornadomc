@@ -72,6 +72,7 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         Bukkit.getPluginManager().registerEvents(this, this);
         long ticks = Math.max(20L, syncSeconds * 20L);
         Bukkit.getScheduler().runTaskTimer(this, this::syncOnlinePlayers, ticks, ticks);
+        Bukkit.getScheduler().runTaskLater(this, this::syncOnlinePlayers, 40L);
         getLogger().info("TornadoMC-PlayerStats uruchomiony. Tryb: AnarchiaFFA; światy: " + modeWorlds);
         if (apiSecret.isBlank() || apiSecret.equalsIgnoreCase("CHANGE_ME")) {
             getLogger().warning("Ustaw api.secret na tę samą wartość co MINECRAFT_STATS_SECRET w Render.");
