@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - build/tornadologin-1.1.0
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
