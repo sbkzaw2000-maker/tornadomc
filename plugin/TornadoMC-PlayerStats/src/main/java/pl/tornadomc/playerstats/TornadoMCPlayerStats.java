@@ -452,7 +452,7 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         if (apiSecret.isBlank() || apiSecret.equalsIgnoreCase("CHANGE_ME")) return;
         String body = toJson(payload);
         if (body.getBytes(StandardCharsets.UTF_8).length > 115_000) {
-            getLogger().warning("Pominięto synchronizację profilu " + payload.get("username") + ": dane ekwipunku są zbyt duże.");
+            getLogger().warning("Pominięto synchronizację profilu " + payload.get("username") + ": dane profilu są zbyt duże.");
             return;
         }
         HttpRequest request = HttpRequest.newBuilder()
