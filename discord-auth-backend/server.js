@@ -154,6 +154,32 @@ async function initializeDatabase() {
     );
     INSERT INTO minecraft_server_stats (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
+    
+    -- Publiczny profil gracza dla trybu AnarchiaFFA.
+    CREATE TABLE IF NOT EXISTS minecraft_player_profiles (
+      minecraft_uuid TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      mode TEXT NOT NULL DEFAULT 'anarchiaffa',
+      kills BIGINT NOT NULL DEFAULT 0,
+      deaths BIGINT NOT NULL DEFAULT 0,
+      killstreak BIGINT NOT NULL DEFAULT 0,
+      best_killstreak BIGINT NOT NULL DEFAULT 0,
+      blocks_broken BIGINT NOT NULL DEFAULT 0,
+      blocks_placed BIGINT NOT NULL DEFAULT 0,
+      mob_kills BIGINT NOT NULL DEFAULT 0,
+      playtime_seconds BIGINT NOT NULL DEFAULT 0,
+      money NUMERIC(20, 2),
+      first_joined BIGINT NOT NULL DEFAULT 0,
+      last_seen BIGINT NOT NULL DEFAULT 0,
+      daily_activity JSONB NOT NULL DEFAULT '[]'::jsonb,
+      inventory JSONB NOT NULL DEFAULT '{}'::jsonb,
+      updated_at BIGINT NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS minecraft_player_profiles_username_lower
+      ON minecraft_player_profiles (LOWER(username));
+    CREATE INDEX IF NOT EXISTS minecraft_player_profiles_mode_kills
+      ON minecraft_player_profiles (mode, kills DESC);
+
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
       user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
@@ -332,7 +358,7 @@ app.use((req, res, next) => {
 
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, X-CSRF-Token, X-Minecraft-Link-Key'
+      'Content-Type, X-CSRF-Token, X-Minecraft-Link-Key, X-Minecraft-Stats-Key'
     );
   }
 
@@ -344,7 +370,7 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json({
-  limit: '16kb'
+  limit: '128kb'
 }));
 
 // TornadoMC Minecraft link: plugin API.
@@ -460,6 +486,175 @@ app.post('/api/minecraft/stats', minecraftStatsRateLimit, async (req, res, next)
     if (!row) return res.status(500).json({ error: 'Nie udało się zapisać statystyk Minecraft.' });
     res.json({ ok: true, online: Number(row.online_players), max: Number(row.max_players), peak: Number(row.peak_players), updatedAt: Number(row.updated_at) });
   } catch (error) { next(error); }
+});
+
+
+/*
+ * PlayerStats plugin API. Dane są akceptowane wyłącznie dla AnarchiaFFA.
+ * Ten endpoint jest przed middleware sesji strony, bo uwierzytelnia się
+ * własnym sekretem serwerowym MINECRAFT_STATS_SECRET.
+ */
+const minecraftPlayerStatsRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false
+});
+
+app.post('/api/minecraft/player-stats', minecraftPlayerStatsRateLimit, async (req, res, next) => {
+  try {
+    const expected = String(process.env.MINECRAFT_STATS_SECRET || '');
+    const provided = String(req.get('x-minecraft-stats-key') || '');
+    if (!expected) return res.status(503).json({ error: 'Statystyki Minecraft nie są skonfigurowane.' });
+    if (!timingSafeEqualText(provided, expected)) {
+      return res.status(403).json({ error: 'Nieprawidłowy klucz statystyk.' });
+    }
+
+    const body = req.body || {};
+    const mode = typeof body.mode === 'string' ? body.mode.trim().toLowerCase() : '';
+    if (mode !== 'anarchiaffa') {
+      return res.status(400).json({ error: 'Ten endpoint obsługuje wyłącznie tryb anarchiaffa.' });
+    }
+
+    const uuid = typeof body.uuid === 'string' ? body.uuid.trim().toLowerCase() : '';
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(uuid)) {
+      return res.status(400).json({ error: 'Nieprawidłowy UUID Minecraft.' });
+    }
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(username)) {
+      return res.status(400).json({ error: 'Nieprawidłowy nick Minecraft.' });
+    }
+
+    const integerFields = [
+      'kills', 'deaths', 'killstreak', 'bestKillstreak',
+      'blocksBroken', 'blocksPlaced', 'mobKills', 'playtimeSeconds',
+      'firstJoined', 'lastSeen'
+    ];
+    const values = {};
+    for (const field of integerFields) {
+      const value = Number(body[field] ?? 0);
+      if (!Number.isSafeInteger(value) || value < 0) {
+        return res.status(400).json({ error: 'Nieprawidłowa wartość pola: ' + field });
+      }
+      values[field] = value;
+    }
+
+    let money = null;
+    if (body.money !== null && body.money !== undefined) {
+      money = Number(body.money);
+      if (!Number.isFinite(money) || money < 0 || money > 1e15) {
+        return res.status(400).json({ error: 'Nieprawidłowe saldo gracza.' });
+      }
+    }
+
+    const dailyActivity = Array.isArray(body.dailyActivity) ? body.dailyActivity.slice(-30) : [];
+    for (const day of dailyActivity) {
+      if (!day || typeof day.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day.date) ||
+          !Number.isSafeInteger(Number(day.seconds)) || Number(day.seconds) < 0 || Number(day.seconds) > 86400) {
+        return res.status(400).json({ error: 'Nieprawidłowe dane aktywności dziennej.' });
+      }
+    }
+
+    const inventory = body.inventory && typeof body.inventory === 'object' && !Array.isArray(body.inventory)
+      ? body.inventory
+      : { storage: [], armor: [], offhand: null, enderChest: [] };
+    const inventoryJson = JSON.stringify(inventory);
+    const activityJson = JSON.stringify(dailyActivity);
+    if (Buffer.byteLength(inventoryJson, 'utf8') > 90000) {
+      return res.status(413).json({ error: 'Dane ekwipunku są zbyt duże.' });
+    }
+
+    const now = Date.now();
+    const result = await pool.query(
+      `INSERT INTO minecraft_player_profiles
+        (minecraft_uuid, username, mode, kills, deaths, killstreak, best_killstreak,
+         blocks_broken, blocks_placed, mob_kills, playtime_seconds, money,
+         first_joined, last_seen, daily_activity, inventory, updated_at)
+       VALUES ($1, $2, 'anarchiaffa', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16)
+       ON CONFLICT (minecraft_uuid) DO UPDATE SET
+         username = EXCLUDED.username,
+         mode = 'anarchiaffa',
+         kills = EXCLUDED.kills,
+         deaths = EXCLUDED.deaths,
+         killstreak = EXCLUDED.killstreak,
+         best_killstreak = EXCLUDED.best_killstreak,
+         blocks_broken = EXCLUDED.blocks_broken,
+         blocks_placed = EXCLUDED.blocks_placed,
+         mob_kills = EXCLUDED.mob_kills,
+         playtime_seconds = EXCLUDED.playtime_seconds,
+         money = EXCLUDED.money,
+         first_joined = EXCLUDED.first_joined,
+         last_seen = EXCLUDED.last_seen,
+         daily_activity = EXCLUDED.daily_activity,
+         inventory = EXCLUDED.inventory,
+         updated_at = EXCLUDED.updated_at
+       RETURNING updated_at`,
+      [
+        uuid, username, values.kills, values.deaths, values.killstreak,
+        values.bestKillstreak, values.blocksBroken, values.blocksPlaced,
+        values.mobKills, values.playtimeSeconds, money, values.firstJoined,
+        values.lastSeen, activityJson, inventoryJson, now
+      ]
+    );
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, username, mode: 'anarchiaffa', updatedAt: Number(result.rows[0].updated_at) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+const publicPlayerProfileRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 90,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false
+});
+
+app.get('/api/minecraft/players/:username', publicPlayerProfileRateLimit, async (req, res, next) => {
+  try {
+    const username = String(req.params.username || '').trim();
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(username)) {
+      return res.status(400).json({ error: 'Nieprawidłowy nick Minecraft.' });
+    }
+    const result = await pool.query(
+      `SELECT minecraft_uuid, username, mode, kills, deaths, killstreak,
+              best_killstreak, blocks_broken, blocks_placed, mob_kills,
+              playtime_seconds, money, first_joined, last_seen,
+              daily_activity, inventory, updated_at
+       FROM minecraft_player_profiles
+       WHERE LOWER(username) = LOWER($1) AND mode = 'anarchiaffa'
+       LIMIT 1`,
+      [username]
+    );
+    const row = result.rows[0];
+    if (!row) return res.status(404).json({ error: 'Nie znaleziono profilu gracza w trybie AnarchiaFFA.' });
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      profile: {
+        uuid: row.minecraft_uuid,
+        username: row.username,
+        mode: row.mode,
+        kills: Number(row.kills || 0),
+        deaths: Number(row.deaths || 0),
+        killstreak: Number(row.killstreak || 0),
+        bestKillstreak: Number(row.best_killstreak || 0),
+        blocksBroken: Number(row.blocks_broken || 0),
+        blocksPlaced: Number(row.blocks_placed || 0),
+        mobKills: Number(row.mob_kills || 0),
+        playtimeSeconds: Number(row.playtime_seconds || 0),
+        money: row.money === null ? null : Number(row.money),
+        firstJoined: Number(row.first_joined || 0),
+        lastSeen: Number(row.last_seen || 0),
+        dailyActivity: row.daily_activity || [],
+        inventory: row.inventory || { storage: [], armor: [], offhand: null, enderChest: [] },
+        updatedAt: Number(row.updated_at || 0)
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 // Sesje są przechowywane w Neon PostgreSQL.
