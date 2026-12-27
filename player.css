@@ -18,3 +18,15 @@
 
 @media(max-width:760px){.top-nav{padding:0 16px}.nav-links{gap:13px}.nav-links a{font-size:11px}.profile-wrap{padding:20px 14px 0}.profile-columns{grid-template-columns:1fr;gap:12px}.profile-column{gap:12px}.player-card{gap:14px;padding:14px;min-height:150px}.player-skin-wrap{width:88px;height:110px;flex-basis:88px}.player-skin{max-height:106px;max-width:82px}h1{font-size:25px}.player-level{display:none}.player-dates{gap:8px;flex-direction:column;margin-top:12px}.stats-grid.four{grid-template-columns:repeat(2,minmax(0,1fr))}.stats-grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}.inventory-layout{grid-template-columns:1fr}.section-panel{padding:13px}.activity-chart{gap:5px;padding:10px 6px 0}.activity-bar-wrap{height:90px}.footer-brand{font-size:21px}}
 @media(max-width:390px){.brand{font-size:18px}.nav-links{gap:9px}.nav-links a{font-size:10px}.stat-box strong{font-size:18px}.stats-grid.three{grid-template-columns:1fr 1fr}.achievement-grid{grid-template-columns:1fr 1fr}}
+/* Szczegoly dnia po najechaniu na slupki aktywnosci */
+.activity-day{position:relative;cursor:help;outline:none}
+.activity-day::after{content:attr(data-tooltip);position:absolute;z-index:30;left:50%;bottom:calc(100% - 2px);transform:translate(-50%,8px);width:max-content;max-width:min(250px,75vw);padding:10px 12px;border:1px solid #8a742e;border-radius:5px;background:#17120d;color:var(--ink);box-shadow:0 10px 28px #000b;font-size:11px;font-weight:700;line-height:1.55;text-align:left;white-space:pre-line;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .15s ease,transform .15s ease}
+.activity-day:hover::after,.activity-day:focus-visible::after{opacity:1;visibility:visible;transform:translate(-50%,0)}
+.activity-day:focus-visible{outline:1px solid var(--gold);outline-offset:3px}
+.recent-player-list{min-height:44px}
+.recent-empty{margin:0;color:var(--muted);font-size:13px}
+.recent-list{list-style:none;padding:0;margin:0;display:grid;gap:7px}
+.recent-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;background:#2c2419;border:1px solid #493d2a;min-width:0}
+.recent-list li strong{font-size:12px;color:var(--ink);overflow-wrap:anywhere}
+.recent-list li small{font-size:10px;color:var(--muted);white-space:nowrap}
+@media(max-width:520px){.activity-day::after{max-width:210px;font-size:10px}.recent-list li{align-items:flex-start;flex-direction:column;gap:4px}}
