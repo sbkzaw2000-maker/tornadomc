@@ -134,8 +134,13 @@
         headers:{'Accept':'application/json'}
       });
       const data=await response.json().catch(()=>({}));
-      if(response.status===401) throw new Error('Zaloguj się do konta TornadoMC, aby zobaczyć swój profil Minecraft.');
-      if(response.status===403) throw new Error(data.error||'To konto nie ma połączonego konta Minecraft.');
+      if(response.status===401 || response.status===403) {
+        content.hidden = true;
+        showError(response.status===401
+          ? 'Zaloguj się do konta TornadoMC, aby zobaczyć swój profil Minecraft.'
+          : (data.error||'To konto nie ma połączonego konta Minecraft.'));
+        return;
+      }
       if(!response.ok) throw new Error(data.error||'Nie udało się pobrać statystyk i ekwipunku.');
       if(!data.profile) throw new Error('API nie zwróciło danych Twojego profilu.');
 
@@ -146,7 +151,7 @@
       }
     } catch(error) {
       // Brak sesji lub odłączenie konta natychmiast ukrywa prywatne dane.
-      if (/Zaloguj się|połączone konto Minecraft/.test(error.message||'')) {
+      if (/Zaloguj się/.test(error.message||'')) {
         content.hidden = true;
         showError(error.message);
       } else if (content.hidden) {
