@@ -107,8 +107,9 @@
       ['★','Legenda areny','Zdobądź 100 zabójstw',p.kills>=100],
       ['◷','Stały bywalec','Spędź godzinę na serwerze',p.playtimeSeconds>=3600],
       ['✦','Weteran','Spędź 10 godzin na serwerze',p.playtimeSeconds>=36000],
-      ['▧','Budowniczy','Zniszcz 500 bloków',p.blocksBroken>=500],
-      ['◆','Łowca potworów','Pokonaj 100 mobów',p.mobKills>=100]
+      ['▧','Niszczyciel','Zniszcz 1000 bloków',p.blocksBroken>=1000],
+      ['◆','Łowca potworów','Pokonaj 100 mobów',p.mobKills>=100],
+      ['▧','Budowniczy','Postaw 500 bloków',p.blocksPlaced>=500]
     ];
     const root = document.getElementById('achievements'); root.replaceChildren();
     for (const [icon,title,description,unlocked] of achievements) {
