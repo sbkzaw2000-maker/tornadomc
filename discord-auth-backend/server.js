@@ -496,7 +496,7 @@ app.post('/api/minecraft/stats', minecraftStatsRateLimit, async (req, res, next)
  */
 const minecraftPlayerStatsRateLimit = rateLimit({
   windowMs: 60 * 1000,
-  limit: 120,
+  limit: 600,
   standardHeaders: 'draft-8',
   legacyHeaders: false
 });
