@@ -2,6 +2,7 @@ package pl.tornadomc.playerstats;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import me.clip.placeholderapi.PlaceholderAPI;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -59,7 +60,7 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     private String apiUrl;
     private String apiSecret;
     private long syncSeconds;
-    private Method papiSetPlaceholders;
+    private boolean placeholderApiEnabled;
     private boolean papiExpansionWarningShown;
 
     @Override
@@ -94,39 +95,54 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     }
 
     private void setupPlaceholderApi() {
-        try {
-            Class<?> placeholderApi = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
-            papiSetPlaceholders = placeholderApi.getMethod("setPlaceholders", OfflinePlayer.class, String.class);
-            getLogger().info("PlaceholderAPI wykryte. Czas gry będzie pobierany z Statistic Expansion.");
-        } catch (ClassNotFoundException error) {
-            getLogger().warning("Nie wykryto PlaceholderAPI. Zainstaluj PlaceholderAPI i Statistic Expansion, aby pobierać czas gry z placeholderów.");
-        } catch (Exception error) {
-            getLogger().warning("Nie można przygotować integracji PlaceholderAPI: " + error.getMessage());
+        placeholderApiEnabled = Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI");
+        if (placeholderApiEnabled) {
+            getLogger().info("PlaceholderAPI wykryte. Czas gry będzie odczytywany bezpośrednio przez API PlaceholderAPI.");
+        } else {
+            getLogger().warning("Nie wykryto PlaceholderAPI. Zainstaluj PlaceholderAPI oraz Statistic Expansion.");
         }
     }
 
     /**
-     * Czas całkowity odczytywany z:
-     * %statistic_time_played:days% oraz %statistic_time_played:hours%
-     * Wartości godzinowe są częścią doby, dlatego składamy je w sekundy.
+     * Czas odczytujemy bezpośrednio z PlaceholderAPI (bez refleksji):
+     * najpierw dni + godziny, zgodnie z konfiguracją gracza.
+     * Jeżeli któryś placeholder nie zwraca liczby, używamy łącznej liczby sekund.
      */
     private long readPlaytimeFromPlaceholderApi(Player player) {
-        if (papiSetPlaceholders == null) return -1L;
+        if (!placeholderApiEnabled) return -1L;
         try {
-            String daysText = String.valueOf(papiSetPlaceholders.invoke(
-                    null, player, "%statistic_time_played:days%")).trim();
-            String hoursText = String.valueOf(papiSetPlaceholders.invoke(
-                    null, player, "%statistic_time_played:hours%")).trim();
+            String daysText = PlaceholderAPI.setPlaceholders(player, "%statistic_time_played:days%").trim();
+            String hoursText = PlaceholderAPI.setPlaceholders(player, "%statistic_time_played:hours%").trim();
             long days = parsePlaceholderNumber(daysText);
             long hours = parsePlaceholderNumber(hoursText);
-            if (days < 0L || hours < 0L || hours > 23L) {
-                if (!papiExpansionWarningShown) {
-                    papiExpansionWarningShown = true;
-                    getLogger().warning("Statistic Expansion nie zwróciło poprawnych wartości. Wykonaj: /papi ecloud download Statistic oraz /papi reload.");
-                }
-                return -1L;
+
+            if (days >= 0L && hours >= 0L && hours < 24L) {
+                long combined = Math.addExact(Math.multiplyExact(days, 86400L), Math.multiplyExact(hours, 3600L));
+                // Czas 0/0 może oznaczać, że Expansion zwróciło domyślną wartość.
+                // Wtedy sprawdzamy pełny placeholder sekundowy.
+                if (combined > 0L) return combined;
             }
-            return Math.addExact(Math.multiplyExact(days, 86400L), Math.multiplyExact(hours, 3600L));
+
+            String secondsText = PlaceholderAPI.setPlaceholders(player, "%statistic_seconds_played%").trim();
+            long seconds = parsePlaceholderNumber(secondsText);
+            if (seconds >= 0L && seconds > 0L) return seconds;
+
+            // Dodatkowy fallback: ten placeholder podaje łączną liczbę godzin,
+            // a nie tylko godziny pozostałe po odjęciu dni.
+            String totalHoursText = PlaceholderAPI.setPlaceholders(player, "%statistic_hours_played%").trim();
+            long totalHours = parsePlaceholderNumber(totalHoursText);
+            if (totalHours >= 0L && totalHours > 0L) return Math.multiplyExact(totalHours, 3600L);
+
+            if (days == 0L && hours == 0L && seconds == 0L && totalHours == 0L) return 0L;
+
+            if (!papiExpansionWarningShown) {
+                papiExpansionWarningShown = true;
+                getLogger().warning("Statistic Expansion nie zwróciło liczb. Otrzymano days='" + daysText
+                        + "', hours='" + hoursText + "', seconds='" + secondsText
+                        + "', totalHours='" + totalHoursText
+                        + "'. Sprawdź /papi parse <nick> %statistic_time_played:days% i %statistic_time_played:hours%.");
+            }
+            return -1L;
         } catch (Exception error) {
             if (!papiExpansionWarningShown) {
                 papiExpansionWarningShown = true;
