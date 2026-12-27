@@ -250,6 +250,10 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     }
 
     private void syncOnlinePlayers() {
+        // Dane globalne zasilaja sekcje "Statystyki serwera" na stronie glownej.
+        // Wysylamy je rowniez wtedy, gdy na serwerze nie ma zadnych graczy.
+        sendServerStats();
+
         List<Map<String, Object>> batch = new ArrayList<>();
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (!isModeWorld(player.getWorld())) continue;
@@ -396,6 +400,38 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
 
     private boolean isModeWorld(World world) {
         return world != null && modeWorlds.contains(world.getName().toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Wysyla globalna liczbe graczy online i limit slotow do API strony glownej.
+     * Endpoint: POST /api/minecraft/stats
+     */
+    private void sendServerStats() {
+        if (apiSecret.isBlank() || apiSecret.equalsIgnoreCase("CHANGE_ME")) return;
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("online", Bukkit.getOnlinePlayers().size());
+        payload.put("max", Bukkit.getMaxPlayers());
+
+        String body = toJson(payload);
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(apiUrl + "/api/minecraft/stats"))
+                .timeout(Duration.ofSeconds(15))
+                .header("Content-Type", "application/json; charset=utf-8")
+                .header("X-Minecraft-Stats-Key", apiSecret)
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+            try {
+                HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                    getLogger().warning("API statystyk serwera zwrocilo HTTP " + response.statusCode() + ": " + response.body());
+                }
+            } catch (Exception error) {
+                getLogger().warning("Blad wysylania statystyk serwera: " + error.getMessage());
+            }
+        });
     }
 
     private void sendProfile(Map<String, Object> payload) {
