@@ -1,4 +1,4 @@
-# TornadoMC-PlayerStats 1.1.0
+# TornadoMC-PlayerStats 1.2.0
 
 Plugin Paper 1.21.4 / Java 21. Zbiera statystyki wyłącznie w światach AnarchiaFFA (anarchiaffa, world_nether, world_the_end). Nie zbiera danych z lobby ani z innych trybów.
 
@@ -10,10 +10,10 @@ Plugin Paper 1.21.4 / Java 21. Zbiera statystyki wyłącznie w światach Anarchi
 - ekwipunek, zbroja, druga ręka i enderchest;
 - pierwsze wejście i ostatnia aktywność.
 
-Dane lokalne są zapisywane w plugins/TornadoMC-PlayerStats/player-data.properties. Synchronizacja do witryny odbywa się przez HTTPS.
+Dane lokalne są zapisywane w plugins/TornadoMC-PlayerStats/player-data.properties. Synchronizacja do witryny odbywa się przez HTTPS domyślnie co 10 sekund (minimum 5 sekund). Strona profilu automatycznie pobiera zmiany co 5 sekund bez przeładowania strony.
 
 ## Instalacja
-1. Wgraj `TornadoMC-PlayerStats-1.1.0.jar` do folderu `plugins/`.
+1. Wgraj `TornadoMC-PlayerStats-1.2.0.jar` do folderu `plugins/`.
 2. Zainstaluj PlaceholderAPI oraz pobierz Statistic Expansion: `/papi ecloud download Statistic`, następnie `/papi reload`.
 3. W Render ustaw `MINECRAFT_STATS_SECRET` na długi losowy sekret.
 4. W `plugins/TornadoMC-PlayerStats/config.yml` wpisz ten sam sekret w `api.secret` albo ustaw zmienną środowiskową `MINECRAFT_STATS_SECRET` na hostingu serwera (wtedy `CHANGE_ME` w configu zostanie zastąpione zmienną).
