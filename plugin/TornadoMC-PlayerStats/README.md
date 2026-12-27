@@ -16,7 +16,7 @@ Dane lokalne są zapisywane w plugins/TornadoMC-PlayerStats/player-data.properti
 1. Wgraj `TornadoMC-PlayerStats-1.1.0.jar` do folderu `plugins/`.
 2. Zainstaluj PlaceholderAPI oraz pobierz Statistic Expansion: `/papi ecloud download Statistic`, następnie `/papi reload`.
 3. W Render ustaw `MINECRAFT_STATS_SECRET` na długi losowy sekret.
-4. W `plugins/TornadoMC-PlayerStats/config.yml` wpisz ten sam sekret w `api.secret`.
+4. W `plugins/TornadoMC-PlayerStats/config.yml` wpisz ten sam sekret w `api.secret` albo ustaw zmienną środowiskową `MINECRAFT_STATS_SECRET` na hostingu serwera (wtedy `CHANGE_ME` w configu zostanie zastąpione zmienną).
 5. Zrestartuj serwer.
 
 Jeżeli nie korzystasz z Vault, saldo na profilu wyświetli się jako „—”.
