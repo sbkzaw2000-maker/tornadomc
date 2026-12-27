@@ -1918,7 +1918,7 @@
       const identity = name || String(uuid || '').trim();
       setStatus('Połączono konto Minecraft: ' + identity + '.', '#63e6a3');
       profileAvatar.src = 'https://mc-heads.net/avatar/' + encodeURIComponent(identity) + '/40';
-      profileLink.href = './player.html?name=' + encodeURIComponent(name || identity);
+      profileLink.href = './player.html';
       profileLinkText.textContent = 'Mój profil Minecraft: ' + identity + ' →';
       profileLink.hidden = false;
       form.hidden = true;
