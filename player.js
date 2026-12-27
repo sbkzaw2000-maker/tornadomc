@@ -145,8 +145,14 @@
         render(data.profile);
       }
     } catch(error) {
-      // Przy chwilowym błędzie sieci zostaw ostatnie wyświetlone dane.
-      if (content.hidden) showError(error.message||'Nie udało się połączyć z serwerem.');
+      // Brak sesji lub odłączenie konta natychmiast ukrywa prywatne dane.
+      if (/Zaloguj się|połączone konto Minecraft/.test(error.message||'')) {
+        content.hidden = true;
+        showError(error.message);
+      } else if (content.hidden) {
+        showError(error.message||'Nie udało się połączyć z serwerem.');
+      }
+      // Przy chwilowym błędzie sieci nie kasuj ostatniego poprawnego widoku.
     } finally {
       requestInProgress = false;
       window.setTimeout(load, AUTO_UPDATE_MS);
