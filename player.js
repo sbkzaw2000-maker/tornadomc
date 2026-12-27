@@ -105,7 +105,7 @@
       ['Ⅰ','Początkujący wojownik','Zdobądź 10 zabójstw',p.kills>=10],
       ['Ⅱ','Doświadczony wojownik','Zdobądź 50 zabójstw',p.kills>=50],
       ['★','Legenda areny','Zdobądź 100 zabójstw',p.kills>=100],
-      ['◷','Stały bywalec','Spędź godzinę na serwerze',p.playtimeSeconds>=3600],
+      ['$','Pierwsze pieniądze','Zarób 1 pieniędz',p.money>=1],
       ['✦','Weteran','Spędź 10 godzin na serwerze',p.playtimeSeconds>=36000],
       ['▧','Niszczyciel','Zniszcz 1000 bloków',p.blocksBroken>=1000],
       ['◆','Łowca potworów','Pokonaj 100 mobów',p.mobKills>=100],
