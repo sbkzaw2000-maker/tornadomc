@@ -1,0 +1,51 @@
+name: Build TornadoLogin JAR
+
+on:
+  push:
+    branches:
+      - build/tornadologin-1.1.0
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Rebuild source archive
+        shell: bash
+        run: |
+          {
+            cat TornadoLogin-build/source.b64.part00
+            cat TornadoLogin-build/source.b64.part01
+            cat TornadoLogin-build/source.b64.part02
+            cat TornadoLogin-build/source.b64.part03
+            cat TornadoLogin-build/source.b64.part03b
+            cat TornadoLogin-build/source.b64.part04
+            cat TornadoLogin-build/source.b64.part05
+            head -c 4000 TornadoLogin-build/source.b64.part06
+            cat TornadoLogin-build/source.b64.part07
+          } | base64 --decode > TornadoLogin-source.zip
+          unzip -t TornadoLogin-source.zip
+          unzip -q TornadoLogin-source.zip
+
+      - name: Build plugin
+        run: mvn -B -f TornadoLogin/pom.xml clean package
+
+      - name: Upload plugin JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: TornadoLogin-1.1.0
+          path: TornadoLogin/target/TornadoLogin-1.1.0.jar
+          if-no-files-found: error
+          retention-days: 7
