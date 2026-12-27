@@ -1,7 +1,6 @@
 package pl.tornadomc.playerstats;
 
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import me.clip.placeholderapi.PlaceholderAPI;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
@@ -17,9 +16,6 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
-import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
@@ -239,6 +235,8 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         if (killer != null && !killer.getUniqueId().equals(victim.getUniqueId()) && isModeWorld(killer.getWorld())) {
             PlayerData killerData = getData(killer);
             killerData.kills++;
+            addRecentEvent(killerData.recentVictims, victim.getName());
+            addRecentEvent(victimData.recentKillers, killer.getName());
             killerData.currentStreak++;
             killerData.bestStreak = Math.max(killerData.bestStreak, killerData.currentStreak);
             killerData.username = killer.getName();
@@ -334,7 +332,8 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         payload.put("firstJoined", data.firstJoined);
         payload.put("lastSeen", data.lastSeen);
         payload.put("dailyActivity", activityList(data));
-        payload.put("inventory", inventorySnapshot(player));
+        payload.put("recentVictims", recentEventsList(data.recentVictims));
+        payload.put("recentKillers", recentEventsList(data.recentKillers));
         return payload;
     }
 
@@ -349,47 +348,46 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         return activity;
     }
 
-    private Map<String, Object> inventorySnapshot(Player player) {
-        PlayerInventory inventory = player.getInventory();
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("storage", serializeItems(inventory.getStorageContents()));
-        result.put("armor", serializeItems(inventory.getArmorContents()));
-        result.put("offhand", serializeItem(inventory.getItemInOffHand(), 0));
-        result.put("enderChest", serializeItems(player.getEnderChest().getContents()));
-        return result;
+    private void addRecentEvent(List<RecentPlayerEvent> events, String username) {
+        if (username == null || !username.matches("[A-Za-z0-9_]{3,16}")) return;
+        events.add(0, new RecentPlayerEvent(username, System.currentTimeMillis()));
+        while (events.size() > 5) events.remove(events.size() - 1);
     }
 
-    private List<Map<String, Object>> serializeItems(ItemStack[] items) {
+    private List<Map<String, Object>> recentEventsList(List<RecentPlayerEvent> events) {
         List<Map<String, Object>> result = new ArrayList<>();
-        for (int slot = 0; slot < items.length; slot++) {
-            Map<String, Object> item = serializeItem(items[slot], slot);
-            if (item != null) result.add(item);
+        for (RecentPlayerEvent event : events) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("username", event.username);
+            item.put("timestamp", event.timestamp);
+            result.add(item);
         }
         return result;
     }
 
-    private Map<String, Object> serializeItem(ItemStack stack, int slot) {
-        if (stack == null || stack.getType() == Material.AIR || stack.getAmount() <= 0) return null;
-        Map<String, Object> item = new LinkedHashMap<>();
-        item.put("slot", slot);
-        item.put("material", stack.getType().name());
-        item.put("amount", stack.getAmount());
-        ItemMeta meta = stack.getItemMeta();
-        if (meta != null) {
-            if (meta.hasDisplayName()) item.put("name", limitText(meta.getDisplayName(), 120));
-            if (meta.hasLore() && meta.getLore() != null) {
-                List<String> compactLore = new ArrayList<>();
-                for (String line : meta.getLore()) {
-                    if (compactLore.size() >= 6) break;
-                    compactLore.add(limitText(line, 120));
-                }
-                if (!compactLore.isEmpty()) item.put("lore", compactLore);
-            }
-            Map<String, Integer> enchants = new LinkedHashMap<>();
-            meta.getEnchants().forEach((enchantment, level) -> enchants.put(enchantment.getKey().toString(), level));
-            if (!enchants.isEmpty()) item.put("enchants", enchants);
+    private String encodeRecentEvents(List<RecentPlayerEvent> events) {
+        StringBuilder encoded = new StringBuilder();
+        for (RecentPlayerEvent event : events) {
+            if (encoded.length() > 0) encoded.append(',');
+            encoded.append(event.username).append('|').append(event.timestamp);
         }
-        return item;
+        return encoded.toString();
+    }
+
+    private void loadRecentEvents(List<RecentPlayerEvent> target, String encoded) {
+        target.clear();
+        if (encoded == null || encoded.isBlank()) return;
+        for (String entry : encoded.split(",")) {
+            String[] parts = entry.split("\\|", 2);
+            if (parts.length != 2 || !parts[0].matches("[A-Za-z0-9_]{3,16}")) continue;
+            try {
+                long timestamp = Long.parseLong(parts[1]);
+                if (timestamp > 0) target.add(new RecentPlayerEvent(parts[0], timestamp));
+            } catch (NumberFormatException ignored) {
+                // Pomijamy uszkodzony wpis lokalnego pliku.
+            }
+            if (target.size() >= 5) break;
+        }
     }
 
     /** Vault is optional. Reflection keeps this plugin working when Vault is absent. */
@@ -558,6 +556,8 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
                             data.activitySeconds.put(day, parseLong(properties, property));
                         }
                     }
+                    loadRecentEvents(data.recentVictims, properties.getProperty(prefix + "recentVictims", ""));
+                    loadRecentEvents(data.recentKillers, properties.getProperty(prefix + "recentKillers", ""));
                     profiles.put(uuid, data);
                 } catch (IllegalArgumentException ignored) {
                     getLogger().warning("Pominięto nieprawidłowy UUID w player-data.properties: " + uuidText);
@@ -596,6 +596,8 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
             properties.setProperty(prefix + "firstJoined", String.valueOf(data.firstJoined));
             properties.setProperty(prefix + "lastSeen", String.valueOf(data.lastSeen));
             data.activitySeconds.forEach((day, seconds) -> properties.setProperty(prefix + "activity." + day, String.valueOf(seconds)));
+            properties.setProperty(prefix + "recentVictims", encodeRecentEvents(data.recentVictims));
+            properties.setProperty(prefix + "recentKillers", encodeRecentEvents(data.recentKillers));
         }
         try (FileOutputStream output = new FileOutputStream(dataFile)) {
             properties.store(output, "TornadoMC PlayerStats - local backup");
@@ -610,11 +612,23 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         return result;
     }
 
+    private static final class RecentPlayerEvent {
+        private final String username;
+        private final long timestamp;
+
+        private RecentPlayerEvent(String username, long timestamp) {
+            this.username = username;
+            this.timestamp = timestamp;
+        }
+    }
+
     private static final class PlayerData {
         private String username = "Unknown";
         private long kills, deaths, currentStreak, bestStreak;
         private long blocksBroken, blocksPlaced, mobKills, playtimeSeconds;
         private long firstJoined, lastSeen;
         private final Map<String, Long> activitySeconds = new TreeMap<>();
+        private final List<RecentPlayerEvent> recentVictims = new ArrayList<>();
+        private final List<RecentPlayerEvent> recentKillers = new ArrayList<>();
     }
 }
