@@ -762,7 +762,7 @@ app.get('/api/minecraft/my-profile', ownMinecraftProfileRateLimit, requireUser, 
     );
     const row = result.rows[0];
     if (!row) {
-      return res.status(404).json({ error: 'Statystyki i ekwipunek są jeszcze synchronizowane. Wejdź na serwer do trybu AnarchiaFFA i spróbuj ponownie za chwilę.' });
+      return res.status(404).json({ error: 'Statystyki są jeszcze synchronizowane. Wejdź na serwer do trybu AnarchiaFFA i spróbuj ponownie za chwilę.' });
     }
 
     res.setHeader('Cache-Control', 'no-store, private');
