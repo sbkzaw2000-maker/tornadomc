@@ -25,6 +25,6 @@ jobs:
         run: mvn -B -f plugin/TornadoMC-PlayerStats/pom.xml clean package
       - uses: actions/upload-artifact@v4
         with:
-          name: TornadoMC-PlayerStats-1.0.0
-          path: plugin/TornadoMC-PlayerStats/target/TornadoMC-PlayerStats-1.0.0.jar
+          name: TornadoMC-PlayerStats-1.1.0
+          path: plugin/TornadoMC-PlayerStats/target/TornadoMC-PlayerStats-1.1.0.jar
           if-no-files-found: error
