@@ -945,7 +945,24 @@
     return result.data;
   }
 
+  function syncOwnMinecraftProfileLink() {
+    const link = document.querySelector("[data-tornadomc-own-minecraft-profile]");
+    if (!link) return;
+
+    const minecraftUsername = String(user && user.minecraftUsername || "").trim();
+    const linked = Boolean(user && user.minecraftUuid && minecraftUsername);
+    link.hidden = !linked;
+    link.setAttribute("aria-hidden", String(!linked));
+
+    if (linked) {
+      link.href = "./player.html?name=" + encodeURIComponent(minecraftUsername);
+    } else {
+      link.removeAttribute("href");
+    }
+  }
+
   function render() {
+    syncOwnMinecraftProfileLink();
     main.replaceChildren();
     formArea.hidden = true;
 
