@@ -967,12 +967,12 @@
       return;
     }
 
-    const profileLabel = 'Moje konto';
+    const profileLabel = 'Mój profil';
     const profileButton = document.createElement('button');
     profileButton.type = 'button';
     profileButton.className = 'tc-profile-trigger';
     profileButton.setAttribute('aria-haspopup', 'dialog');
-    profileButton.setAttribute('aria-label', 'Otwórz menu konta');
+    profileButton.setAttribute('aria-label', 'Otwórz Mój profil');
 
     const avatar = document.createElement('span');
     avatar.className = 'tc-profile-avatar';
@@ -1173,8 +1173,8 @@
       <section class="tc-account-pro-card">
         <div class="tc-account-pro-head">
           <div>
-            <span class="tc-account-overline">TORNADOMC / KONTO</span>
-            <h2 class="tc-account-pro-title" id="tc-account-title">Twoje konto</h2>
+            <span class="tc-account-overline">TORNADOMC / MÓJ PROFIL</span>
+            <h2 class="tc-account-pro-title" id="tc-account-title">Mój profil</h2>
           </div>
           <button class="tc-account-pro-close" id="tc-account-close" type="button" aria-label="Zamknij menu">×</button>
         </div>
@@ -1862,6 +1862,11 @@
     const style = document.createElement('style');
     style.textContent = [
       '#tc-account-minecraft-section .tc-mc-status{margin:8px 0 12px;color:#91a9ba;font-size:12px;line-height:1.6;overflow-wrap:anywhere}',
+      '#tc-account-minecraft-section .tc-mc-profile-link{display:flex;align-items:center;gap:12px;width:100%;margin:8px 0 12px;padding:11px 13px;border:1px solid rgba(99,230,163,.38);border-radius:10px;background:rgba(35,120,82,.15);color:#eafaf2;text-decoration:none;font-size:13px;font-weight:900}',
+      '#tc-account-minecraft-section .tc-mc-profile-link[hidden]{display:none!important}',
+      '#tc-account-minecraft-section .tc-mc-profile-link img{width:34px;height:34px;image-rendering:pixelated;border-radius:6px;background:#10232f}',
+      '#tc-account-minecraft-section .tc-mc-profile-link span{flex:1;min-width:0;overflow-wrap:anywhere}',
+      '#tc-account-minecraft-section .tc-mc-profile-link:hover{border-color:#63e6a3;background:rgba(35,120,82,.24)}',
       '#tc-account-minecraft-section .tc-mc-form{display:grid;gap:10px}',
       '#tc-account-minecraft-section .tc-mc-input{width:100%;box-sizing:border-box;border:1px solid #31566b;border-radius:9px;background:#07131d;color:#fff;padding:13px;font:800 16px Consolas,monospace;letter-spacing:1.5px;text-align:center;text-transform:uppercase}',
       '#tc-account-minecraft-section .tc-mc-submit{width:100%;border:0;border-radius:9px;padding:13px;background:linear-gradient(110deg,#5bd8fa,#688eff);color:#07131d;font-weight:900;cursor:pointer}',
@@ -1879,6 +1884,28 @@
     status.setAttribute('aria-live', 'polite');
     status.textContent = 'Sprawdzam połączenie...';
     section.appendChild(status);
+
+    const profileLink = document.createElement('a');
+    profileLink.className = 'tc-mc-profile-link';
+    profileLink.hidden = true;
+    const profileAvatar = document.createElement('img');
+    profileAvatar.alt = 'Skin połączonego konta Minecraft';
+    profileAvatar.width = 34;
+    profileAvatar.height = 34;
+    const profileLinkText = document.createElement('span');
+    profileLink.append(profileAvatar, profileLinkText);
+    section.appendChild(profileLink);
+
+    function showLinkedMinecraft(username, uuid) {
+      const name = String(username || '').trim();
+      const identity = name || String(uuid || '').trim();
+      setStatus('Połączono konto Minecraft: ' + identity + '.', '#63e6a3');
+      profileAvatar.src = 'https://mc-heads.net/avatar/' + encodeURIComponent(identity) + '/40';
+      profileLink.href = './player.html?name=' + encodeURIComponent(name || identity);
+      profileLinkText.textContent = 'Mój profil Minecraft: ' + identity + ' →';
+      profileLink.hidden = false;
+      form.hidden = true;
+    }
 
     const form = document.createElement('form');
     form.className = 'tc-mc-form';
@@ -1941,15 +1968,10 @@
       const user = data.user || {};
 
       if (user.minecraftUuid) {
-        setStatus(
-          'Połączono z kontem Minecraft: ' +
-          (user.minecraftUsername || user.minecraftUuid) + '.',
-          '#63e6a3'
-        );
-        form.hidden = true;
+        showLinkedMinecraft(user.minecraftUsername, user.minecraftUuid);
       } else {
         setStatus(
-          'Nie połączono konta. W grze wpisz /strona, kliknij zieloną wełnę, a otrzymany kod wpisz poniżej.',
+          'Nie masz jeszcze połączonego konta Minecraft. Wejdź na serwer, wpisz /strona, kliknij zieloną wełnę i wpisz otrzymany kod poniżej.',
           '#91a9ba'
         );
         form.hidden = false;
@@ -2008,12 +2030,7 @@
 
         const minecraft = data.minecraft || {};
 
-        setStatus(
-          'Połączono z kontem Minecraft: ' +
-          (minecraft.username || minecraft.uuid || 'konto Minecraft') + '.',
-          '#63e6a3'
-        );
-
+        showLinkedMinecraft(minecraft.username, minecraft.uuid);
         input.value = '';
         form.hidden = true;
       } catch (error) {
