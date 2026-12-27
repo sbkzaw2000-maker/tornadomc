@@ -114,6 +114,7 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         data.lastSeen = now;
         playtimeCheckpoints.put(player.getUniqueId(), now);
         saveProfiles();
+        sendProfile(buildPayload(player, data));
     }
 
     @EventHandler
