@@ -59,11 +59,14 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     private String apiUrl;
     private String apiSecret;
     private long syncSeconds;
+    private Method papiSetPlaceholders;
+    private boolean papiExpansionWarningShown;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         loadSettings();
+        setupPlaceholderApi();
         dataFile = new File(getDataFolder(), "player-data.properties");
         loadProfiles();
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -87,6 +90,55 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         // Nie uruchamiamy nowych zadań Bukkit w onDisable; zapis lokalny
         // zostanie wysłany przy następnym uruchomieniu/synchronizacji.
         saveProfiles();
+    }
+
+    private void setupPlaceholderApi() {
+        try {
+            Class<?> placeholderApi = Class.forName("me.clip.placeholderapi.PlaceholderAPI");
+            papiSetPlaceholders = placeholderApi.getMethod("setPlaceholders", OfflinePlayer.class, String.class);
+            getLogger().info("PlaceholderAPI wykryte. Czas gry będzie pobierany z Statistic Expansion.");
+        } catch (ClassNotFoundException error) {
+            getLogger().warning("Nie wykryto PlaceholderAPI. Zainstaluj PlaceholderAPI i Statistic Expansion, aby pobierać czas gry z placeholderów.");
+        } catch (Exception error) {
+            getLogger().warning("Nie można przygotować integracji PlaceholderAPI: " + error.getMessage());
+        }
+    }
+
+    /**
+     * Czas całkowity odczytywany z:
+     * %statistic_time_played:days% oraz %statistic_time_played:hours%
+     * Wartości godzinowe są częścią doby, dlatego składamy je w sekundy.
+     */
+    private long readPlaytimeFromPlaceholderApi(Player player) {
+        if (papiSetPlaceholders == null) return -1L;
+        try {
+            String daysText = String.valueOf(papiSetPlaceholders.invoke(
+                    null, player, "%statistic_time_played:days%")).trim();
+            String hoursText = String.valueOf(papiSetPlaceholders.invoke(
+                    null, player, "%statistic_time_played:hours%")).trim();
+            long days = parsePlaceholderNumber(daysText);
+            long hours = parsePlaceholderNumber(hoursText);
+            if (days < 0L || hours < 0L || hours > 23L) {
+                if (!papiExpansionWarningShown) {
+                    papiExpansionWarningShown = true;
+                    getLogger().warning("Statistic Expansion nie zwróciło poprawnych wartości. Wykonaj: /papi ecloud download Statistic oraz /papi reload.");
+                }
+                return -1L;
+            }
+            return Math.addExact(Math.multiplyExact(days, 86400L), Math.multiplyExact(hours, 3600L));
+        } catch (Exception error) {
+            if (!papiExpansionWarningShown) {
+                papiExpansionWarningShown = true;
+                getLogger().warning("Nie udało się odczytać czasu gry przez PlaceholderAPI: " + error.getMessage());
+            }
+            return -1L;
+        }
+    }
+
+    private long parsePlaceholderNumber(String value) {
+        if (value == null || !value.matches("\\d+")) return -1L;
+        try { return Long.parseLong(value); }
+        catch (NumberFormatException ignored) { return -1L; }
     }
 
     private void loadSettings() {
@@ -237,6 +289,8 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         payload.put("blocksBroken", data.blocksBroken);
         payload.put("blocksPlaced", data.blocksPlaced);
         payload.put("mobKills", data.mobKills);
+        long placeholderPlaytime = readPlaytimeFromPlaceholderApi(player);
+        if (placeholderPlaytime >= 0L) data.playtimeSeconds = placeholderPlaytime;
         payload.put("playtimeSeconds", data.playtimeSeconds);
         Double balance = readVaultBalance(player);
         payload.put("money", balance != null && Double.isFinite(balance) ? Math.max(0D, balance) : null);
@@ -285,8 +339,15 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         item.put("amount", stack.getAmount());
         ItemMeta meta = stack.getItemMeta();
         if (meta != null) {
-            if (meta.hasDisplayName()) item.put("name", meta.getDisplayName());
-            if (meta.hasLore() && meta.getLore() != null) item.put("lore", meta.getLore());
+            if (meta.hasDisplayName()) item.put("name", limitText(meta.getDisplayName(), 120));
+            if (meta.hasLore() && meta.getLore() != null) {
+                List<String> compactLore = new ArrayList<>();
+                for (String line : meta.getLore()) {
+                    if (compactLore.size() >= 6) break;
+                    compactLore.add(limitText(line, 120));
+                }
+                if (!compactLore.isEmpty()) item.put("lore", compactLore);
+            }
             Map<String, Integer> enchants = new LinkedHashMap<>();
             meta.getEnchants().forEach((enchantment, level) -> enchants.put(enchantment.getKey().toString(), level));
             if (!enchants.isEmpty()) item.put("enchants", enchants);
@@ -323,7 +384,7 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     private void sendProfile(Map<String, Object> payload) {
         if (apiSecret.isBlank() || apiSecret.equalsIgnoreCase("CHANGE_ME")) return;
         String body = toJson(payload);
-        if (body.getBytes(StandardCharsets.UTF_8).length > 100_000) {
+        if (body.getBytes(StandardCharsets.UTF_8).length > 115_000) {
             getLogger().warning("Pominięto synchronizację profilu " + payload.get("username") + ": dane ekwipunku są zbyt duże.");
             return;
         }
@@ -371,6 +432,11 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
             return out.append(']').toString();
         }
         return quote(String.valueOf(value));
+    }
+
+    private String limitText(String value, int maxLength) {
+        if (value == null) return "";
+        return value.length() <= maxLength ? value : value.substring(0, maxLength);
     }
 
     private String quote(String text) {
