@@ -1,0 +1,14 @@
+# Wpisz ten sam sekret w Render jako MINECRAFT_STATS_SECRET.
+api:
+  url: "https://tornadomc.onrender.com"
+  secret: "CHANGE_ME"
+
+# Statystyki tylko dla tego trybu i jego światów (Nether/End).
+mode:
+  id: "anarchiaffa"
+  worlds:
+    - "anarchiaffa"
+    - "world_nether"
+    - "world_the_end"
+
+sync-interval-seconds: 60
