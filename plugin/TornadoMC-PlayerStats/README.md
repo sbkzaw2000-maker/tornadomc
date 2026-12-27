@@ -10,7 +10,7 @@ Plugin Paper 1.21.4 / Java 21. Zbiera statystyki wyłącznie w światach Anarchi
 - ekwipunek, zbroja, druga ręka i enderchest;
 - pierwsze wejście i ostatnia aktywność.
 
-Dane lokalne są zapisywane w plugins/TornadoMC-PlayerStats/player-data.properties. Synchronizacja do witryny odbywa się przez HTTPS domyślnie co 10 sekund (minimum 5 sekund). Strona profilu automatycznie pobiera zmiany co 5 sekund bez przeładowania strony.
+Dane lokalne są zapisywane w plugins/TornadoMC-PlayerStats/player-data.properties. Synchronizacja do witryny odbywa się przez HTTPS domyślnie co 10 sekund (minimum 5 sekund). Strona profilu automatycznie pobiera zmiany co 5 sekund bez przeładowania strony. Przy aktualizacji stara domyślna wartość `60` sekund w configu jest automatycznie zmieniana na `10`; własne ustawienia pozostają bez zmian.
 
 ## Instalacja
 1. Wgraj `TornadoMC-PlayerStats-1.2.0.jar` do folderu `plugins/`.
