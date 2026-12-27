@@ -1,0 +1,129 @@
+(() => {
+  'use strict';
+  const API_BASE = 'https://tornadomc.onrender.com';
+  const username = (new URLSearchParams(window.location.search).get('name') || '').trim();
+  const state = document.getElementById('profile-state');
+  const content = document.getElementById('profile-content');
+  const number = value => Number.isFinite(Number(value)) ? Number(value) : 0;
+  const formatted = value => number(value).toLocaleString('pl-PL');
+  const date = value => {
+    const time = number(value);
+    return time ? new Date(time).toLocaleDateString('pl-PL', { year:'numeric', month:'2-digit', day:'2-digit' }) : '—';
+  };
+  const safeText = (element, value) => { if (element) element.textContent = value; };
+
+  function showError(message) {
+    state.textContent = message;
+    state.classList.add('error');
+    state.hidden = false;
+  }
+
+  function renderActivity(days) {
+    const root = document.getElementById('activity-chart');
+    root.replaceChildren();
+    const byDate = new Map((Array.isArray(days) ? days : []).map(day => [day.date, number(day.seconds)]));
+    const last7 = [];
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date();
+      d.setHours(12, 0, 0, 0);
+      d.setDate(d.getDate() - offset);
+      const key = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+      last7.push({ key, label:d.toLocaleDateString('pl-PL',{weekday:'short'}).replace('.',''), minutes:Math.round((byDate.get(key)||0)/60) });
+    }
+    const max = Math.max(60, ...last7.map(day => day.minutes));
+    for (const day of last7) {
+      const column = document.createElement('div'); column.className = 'activity-day';
+      const value = document.createElement('span'); value.className = 'activity-value'; value.textContent = day.minutes ? day.minutes+' min' : '—';
+      const wrap = document.createElement('div'); wrap.className = 'activity-bar-wrap';
+      const bar = document.createElement('div'); bar.className = 'activity-bar';
+      bar.style.height = day.minutes ? Math.max(3,(day.minutes/max)*100)+'%' : '2px';
+      wrap.append(bar);
+      const label = document.createElement('span'); label.className = 'activity-label'; label.textContent = day.label;
+      column.append(value,wrap,label); root.append(column);
+    }
+  }
+
+  function renderAchievements(p) {
+    const achievements = [
+      ['⚔','Pierwsza krew','Zdobądź pierwsze zabójstwo',p.kills>=1],
+      ['Ⅰ','Początkujący wojownik','Zdobądź 10 zabójstw',p.kills>=10],
+      ['Ⅱ','Doświadczony wojownik','Zdobądź 50 zabójstw',p.kills>=50],
+      ['★','Legenda areny','Zdobądź 100 zabójstw',p.kills>=100],
+      ['◷','Stały bywalec','Spędź godzinę na serwerze',p.playtimeSeconds>=3600],
+      ['✦','Weteran','Spędź 10 godzin na serwerze',p.playtimeSeconds>=36000],
+      ['▧','Budowniczy','Zniszcz 500 bloków',p.blocksBroken>=500],
+      ['◆','Łowca potworów','Pokonaj 100 mobów',p.mobKills>=100]
+    ];
+    const root = document.getElementById('achievements'); root.replaceChildren();
+    for (const [icon,title,description,unlocked] of achievements) {
+      const card=document.createElement('div'); card.className='achievement'+(unlocked?' unlocked':'');
+      const symbol=document.createElement('span'); symbol.className='achievement-icon'; symbol.textContent=icon;
+      const text=document.createElement('span'); const strong=document.createElement('strong'); strong.textContent=title;
+      const small=document.createElement('small'); small.textContent=description; text.append(strong,small); card.append(symbol,text); root.append(card);
+    }
+  }
+
+  function itemElement(item) {
+    const slot=document.createElement('div'); slot.className='item-slot'+(!item?' empty':'');
+    if (!item) return slot;
+    const image=document.createElement('img'); const material=String(item.material||'BARRIER').toLowerCase();
+    image.src='https://mc-heads.net/item/'+encodeURIComponent(material); image.alt=String(item.name||item.material||'Przedmiot'); image.loading='lazy';
+    image.onerror=()=>{image.hidden=true; slot.title=String(item.name||item.material||'Przedmiot');};
+    const amount=document.createElement('span'); amount.className='amount'; amount.textContent=number(item.amount)>1?String(number(item.amount)):'';
+    slot.title=[item.name||item.material,...(Array.isArray(item.lore)?item.lore:[])].join('\n');
+    slot.append(image,amount); return slot;
+  }
+
+  function renderSlots(elementId, items, count) {
+    const root=document.getElementById(elementId); root.replaceChildren();
+    const bySlot=new Map((Array.isArray(items)?items:[]).map(item=>[number(item.slot),item]));
+    for(let i=0;i<count;i++) root.append(itemElement(bySlot.get(i)||null));
+  }
+
+  function renderArmor(inventory) {
+    const root=document.getElementById('armor-items'); root.replaceChildren();
+    const armor=Array.isArray(inventory.armor)?inventory.armor:[];
+    for(let i=0;i<4;i++) root.append(itemElement(armor[i]||null));
+    const offhand=document.createElement('div'); offhand.className='offhand-wrap';
+    const label=document.createElement('h3'); label.textContent='Druga ręka';
+    const grid=document.createElement('div'); grid.className='item-grid offhand-grid';
+    grid.append(itemElement(inventory.offhand||null)); offhand.append(label,grid); root.parentElement.append(offhand);
+  }
+
+  function render(p) {
+    document.title=p.username+' — Profil TornadoMC';
+    safeText(document.getElementById('player-username'),p.username);
+    document.getElementById('player-skin').src='https://mc-heads.net/body/'+encodeURIComponent(p.uuid)+'/180';
+    safeText(document.getElementById('first-joined'),'Pierwsze wejście: '+date(p.firstJoined));
+    safeText(document.getElementById('last-seen'),'Ostatnia aktywność: '+date(p.lastSeen));
+    safeText(document.getElementById('kills'),formatted(p.kills));
+    safeText(document.getElementById('deaths'),formatted(p.deaths));
+    const kd=p.deaths>0?p.kills/p.deaths:p.kills;
+    safeText(document.getElementById('kd'),kd.toFixed(2).replace('.',','));
+    safeText(document.getElementById('best-streak'),formatted(p.bestKillstreak));
+    safeText(document.getElementById('current-streak'),formatted(p.killstreak));
+    const hours=Math.floor(number(p.playtimeSeconds)/3600), mins=Math.floor((number(p.playtimeSeconds)%3600)/60);
+    safeText(document.getElementById('playtime'),hours.toLocaleString('pl-PL')+' h '+mins+' min');
+    safeText(document.getElementById('money'),p.money===null||p.money===undefined?'—':number(p.money).toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2}));
+    safeText(document.getElementById('blocks-broken'),formatted(p.blocksBroken));
+    safeText(document.getElementById('blocks-placed'),formatted(p.blocksPlaced));
+    safeText(document.getElementById('mob-kills'),formatted(p.mobKills));
+    safeText(document.getElementById('updated-at'),date(p.updatedAt));
+    renderActivity(p.dailyActivity); renderAchievements(p);
+    const inventory=p.inventory||{};
+    renderSlots('storage-items',inventory.storage,36); renderArmor(inventory); renderSlots('ender-items',inventory.enderChest,27);
+    state.hidden=true; content.hidden=false;
+  }
+
+  async function load() {
+    if(!/^[A-Za-z0-9_]{3,16}$/.test(username)){showError('Podaj prawidłowy nick gracza.');return;}
+    try {
+      const response=await fetch(API_BASE+'/api/minecraft/players/'+encodeURIComponent(username),{cache:'no-store'});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok) throw new Error(data.error||'Nie udało się pobrać profilu.');
+      if(!data.profile) throw new Error('API nie zwróciło danych profilu.');
+      render(data.profile);
+    } catch(error) { showError(error.message||'Nie udało się połączyć z serwerem.'); }
+  }
+  load();
+})();
