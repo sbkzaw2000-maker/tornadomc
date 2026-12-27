@@ -1,7 +1,6 @@
 (() => {
   'use strict';
   const API_BASE = 'https://tornadomc.onrender.com';
-  const username = (new URLSearchParams(window.location.search).get('name') || '').trim();
   const state = document.getElementById('profile-state');
   const content = document.getElementById('profile-content');
   const number = value => Number.isFinite(Number(value)) ? Number(value) : 0;
@@ -82,6 +81,7 @@
 
   function renderArmor(inventory) {
     const root=document.getElementById('armor-items'); root.replaceChildren();
+    root.parentElement.querySelectorAll('.offhand-wrap').forEach(element => element.remove());
     const armor=Array.isArray(inventory.armor)?inventory.armor:[];
     const bySlot=new Map(armor.map(item=>[number(item.slot),item]));
     for(let i=0;i<4;i++) root.append(itemElement(bySlot.get(i)||null));
@@ -103,8 +103,9 @@
     safeText(document.getElementById('kd'),kd.toFixed(2).replace('.',','));
     safeText(document.getElementById('best-streak'),formatted(p.bestKillstreak));
     safeText(document.getElementById('current-streak'),formatted(p.killstreak));
-    const hours=Math.floor(number(p.playtimeSeconds)/3600), mins=Math.floor((number(p.playtimeSeconds)%3600)/60);
-    safeText(document.getElementById('playtime'),hours.toLocaleString('pl-PL')+' h '+mins+' min');
+    const totalHours=Math.floor(number(p.playtimeSeconds)/3600);
+    const days=Math.floor(totalHours/24), hours=totalHours%24;
+    safeText(document.getElementById('playtime'),days.toLocaleString('pl-PL')+' d '+hours+' h');
     safeText(document.getElementById('money'),p.money===null||p.money===undefined?'—':number(p.money).toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2}));
     safeText(document.getElementById('blocks-broken'),formatted(p.blocksBroken));
     safeText(document.getElementById('blocks-placed'),formatted(p.blocksPlaced));
@@ -117,12 +118,18 @@
   }
 
   async function load() {
-    if(!/^[A-Za-z0-9_]{3,16}$/.test(username)){showError('Podaj prawidłowy nick gracza.');return;}
     try {
-      const response=await fetch(API_BASE+'/api/minecraft/players/'+encodeURIComponent(username),{cache:'no-store'});
+      const response=await fetch(API_BASE+'/api/minecraft/my-profile',{
+        method:'GET',
+        credentials:'include',
+        cache:'no-store',
+        headers:{'Accept':'application/json'}
+      });
       const data=await response.json().catch(()=>({}));
-      if(!response.ok) throw new Error(data.error||'Nie udało się pobrać profilu.');
-      if(!data.profile) throw new Error('API nie zwróciło danych profilu.');
+      if(response.status===401) throw new Error('Zaloguj się do konta TornadoMC, aby zobaczyć swój profil Minecraft.');
+      if(response.status===403) throw new Error(data.error||'To konto nie ma połączonego konta Minecraft.');
+      if(!response.ok) throw new Error(data.error||'Nie udało się pobrać statystyk i ekwipunku.');
+      if(!data.profile) throw new Error('API nie zwróciło danych Twojego profilu.');
       render(data.profile);
     } catch(error) { showError(error.message||'Nie udało się połączyć z serwerem.'); }
   }
