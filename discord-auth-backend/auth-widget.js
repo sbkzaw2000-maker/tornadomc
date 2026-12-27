@@ -1875,7 +1875,7 @@
     section.appendChild(style);
 
     const heading = document.createElement('h3');
-    heading.textContent = 'Konto Minecraft';
+    heading.textContent = 'Minecraft info';
     section.appendChild(heading);
 
     const status = document.createElement('p');
