@@ -17,29 +17,86 @@
     state.hidden = false;
   }
 
+  function formatActivityTime(seconds) {
+    const total = Math.max(0, number(seconds));
+    const days = Math.floor(total / 86400);
+    const hours = Math.floor((total % 86400) / 3600);
+    return days + 'd ' + hours + 'h';
+  }
+
   function renderActivity(days) {
     const root = document.getElementById('activity-chart');
     root.replaceChildren();
     const byDate = new Map((Array.isArray(days) ? days : []).map(day => [day.date, number(day.seconds)]));
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    const todayKey = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0') + '-' + String(today.getDate()).padStart(2,'0');
     const last7 = [];
     for (let offset = 6; offset >= 0; offset--) {
-      const d = new Date();
-      d.setHours(12, 0, 0, 0);
+      const d = new Date(today);
       d.setDate(d.getDate() - offset);
       const key = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
-      last7.push({ key, label:d.toLocaleDateString('pl-PL',{weekday:'short'}).replace('.',''), minutes:Math.round((byDate.get(key)||0)/60) });
+      last7.push({
+        key,
+        label: d.toLocaleDateString('pl-PL',{weekday:'short'}).replace('.',''),
+        fullDate: d.toLocaleDateString('pl-PL',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}),
+        seconds: byDate.get(key) || 0,
+        minutes: Math.round((byDate.get(key)||0)/60)
+      });
     }
     const max = Math.max(60, ...last7.map(day => day.minutes));
     for (const day of last7) {
-      const column = document.createElement('div'); column.className = 'activity-day';
-      const value = document.createElement('span'); value.className = 'activity-value'; value.textContent = day.minutes ? day.minutes+' min' : '—';
-      const wrap = document.createElement('div'); wrap.className = 'activity-bar-wrap';
-      const bar = document.createElement('div'); bar.className = 'activity-bar';
+      const column = document.createElement('div');
+      column.className = 'activity-day';
+      column.tabIndex = 0;
+      const spentLabel = day.key === todayKey ? 'Dzisiaj spędzone: ' : 'Spędzono: ';
+      column.dataset.tooltip = 'Statystyki z dnia ' + day.fullDate + '\n' + spentLabel + formatActivityTime(day.seconds);
+      column.title = column.dataset.tooltip;
+      column.setAttribute('aria-label', column.dataset.tooltip.replace('\n', '. '));
+
+      const value = document.createElement('span');
+      value.className = 'activity-value';
+      value.textContent = day.minutes ? day.minutes+' min' : '—';
+      const wrap = document.createElement('div');
+      wrap.className = 'activity-bar-wrap';
+      const bar = document.createElement('div');
+      bar.className = 'activity-bar';
       bar.style.height = day.minutes ? Math.max(3,(day.minutes/max)*100)+'%' : '2px';
       wrap.append(bar);
-      const label = document.createElement('span'); label.className = 'activity-label'; label.textContent = day.label;
-      column.append(value,wrap,label); root.append(column);
+      const label = document.createElement('span');
+      label.className = 'activity-label';
+      label.textContent = day.label;
+      column.append(value,wrap,label);
+      root.append(column);
     }
+  }
+
+  function renderRecentPlayers(elementId, events) {
+    const root = document.getElementById(elementId);
+    root.replaceChildren();
+    const entries = Array.isArray(events) ? events.slice(0, 5) : [];
+    if (!entries.length) {
+      const empty = document.createElement('p');
+      empty.className = 'recent-empty';
+      empty.textContent = '—';
+      root.append(empty);
+      return;
+    }
+    const list = document.createElement('ul');
+    list.className = 'recent-list';
+    for (const entry of entries) {
+      const item = document.createElement('li');
+      const username = document.createElement('strong');
+      username.textContent = String(entry && entry.username ? entry.username : 'Nieznany gracz');
+      const timestamp = number(entry && entry.timestamp);
+      const when = document.createElement('small');
+      when.textContent = timestamp
+        ? new Date(timestamp).toLocaleString('pl-PL', {day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})
+        : '';
+      item.append(username, when);
+      list.append(item);
+    }
+    root.append(list);
   }
 
   function renderAchievements(p) {
@@ -60,35 +117,6 @@
       const text=document.createElement('span'); const strong=document.createElement('strong'); strong.textContent=title;
       const small=document.createElement('small'); small.textContent=description; text.append(strong,small); card.append(symbol,text); root.append(card);
     }
-  }
-
-  function itemElement(item) {
-    const slot=document.createElement('div'); slot.className='item-slot'+(!item?' empty':'');
-    if (!item) return slot;
-    const image=document.createElement('img'); const material=String(item.material||'BARRIER').toLowerCase();
-    image.src='https://mc-heads.net/item/'+encodeURIComponent(material); image.alt=String(item.name||item.material||'Przedmiot'); image.loading='lazy';
-    image.onerror=()=>{image.hidden=true; slot.title=String(item.name||item.material||'Przedmiot');};
-    const amount=document.createElement('span'); amount.className='amount'; amount.textContent=number(item.amount)>1?String(number(item.amount)):'';
-    slot.title=[item.name||item.material,...(Array.isArray(item.lore)?item.lore:[])].join('\n');
-    slot.append(image,amount); return slot;
-  }
-
-  function renderSlots(elementId, items, count) {
-    const root=document.getElementById(elementId); root.replaceChildren();
-    const bySlot=new Map((Array.isArray(items)?items:[]).map(item=>[number(item.slot),item]));
-    for(let i=0;i<count;i++) root.append(itemElement(bySlot.get(i)||null));
-  }
-
-  function renderArmor(inventory) {
-    const root=document.getElementById('armor-items'); root.replaceChildren();
-    root.parentElement.querySelectorAll('.offhand-wrap').forEach(element => element.remove());
-    const armor=Array.isArray(inventory.armor)?inventory.armor:[];
-    const bySlot=new Map(armor.map(item=>[number(item.slot),item]));
-    for(let i=0;i<4;i++) root.append(itemElement(bySlot.get(i)||null));
-    const offhand=document.createElement('div'); offhand.className='offhand-wrap';
-    const label=document.createElement('h3'); label.textContent='Druga ręka';
-    const grid=document.createElement('div'); grid.className='item-grid offhand-grid';
-    grid.append(itemElement(inventory.offhand||null)); offhand.append(label,grid); root.parentElement.append(offhand);
   }
 
   let lastRenderedUpdate = null;
@@ -117,9 +145,10 @@
     safeText(document.getElementById('blocks-placed'),formatted(p.blocksPlaced));
     safeText(document.getElementById('mob-kills'),formatted(p.mobKills));
     safeText(document.getElementById('updated-at'),date(p.updatedAt));
-    renderActivity(p.dailyActivity); renderAchievements(p);
-    const inventory=p.inventory||{};
-    renderSlots('storage-items',inventory.storage,36); renderArmor(inventory); renderSlots('ender-items',inventory.enderChest,27);
+    renderActivity(p.dailyActivity);
+    renderAchievements(p);
+    renderRecentPlayers('recent-victims', p.recentVictims);
+    renderRecentPlayers('recent-killers', p.recentKillers);
     state.hidden=true; content.hidden=false;
   }
 
