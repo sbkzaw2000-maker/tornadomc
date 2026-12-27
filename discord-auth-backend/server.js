@@ -560,7 +560,7 @@ app.post('/api/minecraft/player-stats', minecraftPlayerStatsRateLimit, async (re
       : { storage: [], armor: [], offhand: null, enderChest: [] };
     const inventoryJson = JSON.stringify(inventory);
     const activityJson = JSON.stringify(dailyActivity);
-    if (Buffer.byteLength(inventoryJson, 'utf8') > 90000) {
+    if (Buffer.byteLength(inventoryJson, 'utf8') > 110000) {
       return res.status(413).json({ error: 'Dane ekwipunku są zbyt duże.' });
     }
 
@@ -599,59 +599,6 @@ app.post('/api/minecraft/player-stats', minecraftPlayerStatsRateLimit, async (re
 
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ ok: true, username, mode: 'anarchiaffa', updatedAt: Number(result.rows[0].updated_at) });
-  } catch (error) {
-    next(error);
-  }
-});
-
-const publicPlayerProfileRateLimit = rateLimit({
-  windowMs: 60 * 1000,
-  limit: 90,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false
-});
-
-app.get('/api/minecraft/players/:username', publicPlayerProfileRateLimit, async (req, res, next) => {
-  try {
-    const username = String(req.params.username || '').trim();
-    if (!/^[A-Za-z0-9_]{3,16}$/.test(username)) {
-      return res.status(400).json({ error: 'Nieprawidłowy nick Minecraft.' });
-    }
-    const result = await pool.query(
-      `SELECT minecraft_uuid, username, mode, kills, deaths, killstreak,
-              best_killstreak, blocks_broken, blocks_placed, mob_kills,
-              playtime_seconds, money, first_joined, last_seen,
-              daily_activity, inventory, updated_at
-       FROM minecraft_player_profiles
-       WHERE LOWER(username) = LOWER($1) AND mode = 'anarchiaffa'
-       LIMIT 1`,
-      [username]
-    );
-    const row = result.rows[0];
-    if (!row) return res.status(404).json({ error: 'Nie znaleziono profilu gracza w trybie AnarchiaFFA.' });
-
-    res.setHeader('Cache-Control', 'no-store');
-    return res.json({
-      profile: {
-        uuid: row.minecraft_uuid,
-        username: row.username,
-        mode: row.mode,
-        kills: Number(row.kills || 0),
-        deaths: Number(row.deaths || 0),
-        killstreak: Number(row.killstreak || 0),
-        bestKillstreak: Number(row.best_killstreak || 0),
-        blocksBroken: Number(row.blocks_broken || 0),
-        blocksPlaced: Number(row.blocks_placed || 0),
-        mobKills: Number(row.mob_kills || 0),
-        playtimeSeconds: Number(row.playtime_seconds || 0),
-        money: row.money === null ? null : Number(row.money),
-        firstJoined: Number(row.first_joined || 0),
-        lastSeen: Number(row.last_seen || 0),
-        dailyActivity: row.daily_activity || [],
-        inventory: row.inventory || { storage: [], armor: [], offhand: null, enderChest: [] },
-        updatedAt: Number(row.updated_at || 0)
-      }
-    });
   } catch (error) {
     next(error);
   }
@@ -769,6 +716,65 @@ async function requireUser(req, res, next) {
     next(error);
   }
 }
+
+const ownMinecraftProfileRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false
+});
+
+// Profil Minecraft jest prywatny: dostęp ma wyłącznie zalogowany właściciel
+// konta WWW, do którego przypisano dokładnie ten UUID Minecraft.
+app.get('/api/minecraft/my-profile', ownMinecraftProfileRateLimit, requireUser, async (req, res, next) => {
+  try {
+    const minecraftUuid = String(req.user.minecraft_uuid || '').trim().toLowerCase();
+    if (!minecraftUuid) {
+      return res.status(403).json({ error: 'Najpierw połącz konto Minecraft w swoim profilu TornadoMC.' });
+    }
+
+    const result = await pool.query(
+      `SELECT minecraft_uuid, username, mode, kills, deaths, killstreak,
+              best_killstreak, blocks_broken, blocks_placed, mob_kills,
+              playtime_seconds, money, first_joined, last_seen,
+              daily_activity, inventory, updated_at
+       FROM minecraft_player_profiles
+       WHERE minecraft_uuid = $1 AND mode = 'anarchiaffa'
+       LIMIT 1`,
+      [minecraftUuid]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      return res.status(404).json({ error: 'Statystyki i ekwipunek są jeszcze synchronizowane. Wejdź na serwer do trybu AnarchiaFFA i spróbuj ponownie za chwilę.' });
+    }
+
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('Vary', 'Cookie');
+    return res.json({
+      profile: {
+        uuid: row.minecraft_uuid,
+        username: row.username,
+        mode: row.mode,
+        kills: Number(row.kills || 0),
+        deaths: Number(row.deaths || 0),
+        killstreak: Number(row.killstreak || 0),
+        bestKillstreak: Number(row.best_killstreak || 0),
+        blocksBroken: Number(row.blocks_broken || 0),
+        blocksPlaced: Number(row.blocks_placed || 0),
+        mobKills: Number(row.mob_kills || 0),
+        playtimeSeconds: Number(row.playtime_seconds || 0),
+        money: row.money === null ? null : Number(row.money),
+        firstJoined: Number(row.first_joined || 0),
+        lastSeen: Number(row.last_seen || 0),
+        dailyActivity: row.daily_activity || [],
+        inventory: row.inventory || { storage: [], armor: [], offhand: null, enderChest: [] },
+        updatedAt: Number(row.updated_at || 0)
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 function publicUser(user) {
   if (!user) {
