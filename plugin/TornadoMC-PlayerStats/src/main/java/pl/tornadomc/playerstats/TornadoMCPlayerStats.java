@@ -48,7 +48,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Synchronizuje statystyki i ekwipunek trybu AnarchiaFFA z TornadoMC. */
 public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     private static final String MODE_ID = "anarchiaffa";
-    private static final long DEFAULT_SYNC_SECONDS = 60L;
+    private static final long DEFAULT_SYNC_SECONDS = 10L;
 
     private final Map<UUID, PlayerData> profiles = new ConcurrentHashMap<>();
     private final Map<UUID, Long> playtimeCheckpoints = new ConcurrentHashMap<>();
@@ -153,7 +153,16 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
                 getLogger().info("Sekret API został pobrany ze zmiennej środowiskowej MINECRAFT_STATS_SECRET.");
             }
         }
-        syncSeconds = Math.max(30L, config.getLong("sync-interval-seconds", DEFAULT_SYNC_SECONDS));
+        long configuredSyncSeconds = config.getLong("sync-interval-seconds", DEFAULT_SYNC_SECONDS);
+        // Starsze wersje ustawialy 60 sekund jako domyslne; po aktualizacji
+        // zamieniamy tylko te domyslna wartosc, pozostawiajac wlasne ustawienia.
+        if (configuredSyncSeconds == 60L) {
+            configuredSyncSeconds = DEFAULT_SYNC_SECONDS;
+            config.set("sync-interval-seconds", DEFAULT_SYNC_SECONDS);
+            saveConfig();
+            getLogger().info("Zmieniono domyslny interwal synchronizacji z 60 s na 10 s.");
+        }
+        syncSeconds = Math.max(5L, configuredSyncSeconds);
         List<String> worlds = config.getStringList("mode.worlds");
         if (worlds.isEmpty()) worlds = Arrays.asList("anarchiaffa", "world_nether", "world_the_end");
         Set<String> normalized = ConcurrentHashMap.newKeySet();
