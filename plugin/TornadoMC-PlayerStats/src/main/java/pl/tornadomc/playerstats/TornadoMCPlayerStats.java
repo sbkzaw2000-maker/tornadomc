@@ -82,9 +82,10 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
                 updatePlaytime(player);
                 PlayerData data = getData(player);
                 data.lastSeen = System.currentTimeMillis();
-                sendProfile(buildPayload(player, data));
             }
         }
+        // Nie uruchamiamy nowych zadań Bukkit w onDisable; zapis lokalny
+        // zostanie wysłany przy następnym uruchomieniu/synchronizacji.
         saveProfiles();
     }
 
