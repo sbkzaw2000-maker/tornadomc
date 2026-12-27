@@ -91,7 +91,13 @@
     grid.append(itemElement(inventory.offhand||null)); offhand.append(label,grid); root.parentElement.append(offhand);
   }
 
+  let lastRenderedUpdate = null;
+  let requestInProgress = false;
+  const AUTO_UPDATE_MS = 5000;
+
   function render(p) {
+    lastRenderedUpdate = number(p.updatedAt);
+    state.classList.remove('error');
     document.title=p.username+' — Profil TornadoMC';
     safeText(document.getElementById('player-username'),p.username);
     document.getElementById('player-skin').src='https://mc-heads.net/body/'+encodeURIComponent(p.uuid)+'/180';
@@ -118,6 +124,8 @@
   }
 
   async function load() {
+    if (requestInProgress) return;
+    requestInProgress = true;
     try {
       const response=await fetch(API_BASE+'/api/minecraft/my-profile',{
         method:'GET',
@@ -130,8 +138,20 @@
       if(response.status===403) throw new Error(data.error||'To konto nie ma połączonego konta Minecraft.');
       if(!response.ok) throw new Error(data.error||'Nie udało się pobrać statystyk i ekwipunku.');
       if(!data.profile) throw new Error('API nie zwróciło danych Twojego profilu.');
-      render(data.profile);
-    } catch(error) { showError(error.message||'Nie udało się połączyć z serwerem.'); }
+
+      // Nie przebudowuj widoku, jeśli plugin nie wysłał jeszcze nowszego snapshotu.
+      const serverUpdate = number(data.profile.updatedAt);
+      if (lastRenderedUpdate === null || serverUpdate !== lastRenderedUpdate) {
+        render(data.profile);
+      }
+    } catch(error) {
+      // Przy chwilowym błędzie sieci zostaw ostatnie wyświetlone dane.
+      if (content.hidden) showError(error.message||'Nie udało się połączyć z serwerem.');
+    } finally {
+      requestInProgress = false;
+      window.setTimeout(load, AUTO_UPDATE_MS);
+    }
   }
+
   load();
 })();
