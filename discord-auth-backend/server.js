@@ -172,9 +172,15 @@ async function initializeDatabase() {
       first_joined BIGINT NOT NULL DEFAULT 0,
       last_seen BIGINT NOT NULL DEFAULT 0,
       daily_activity JSONB NOT NULL DEFAULT '[]'::jsonb,
+      recent_victims JSONB NOT NULL DEFAULT '[]'::jsonb,
+      recent_killers JSONB NOT NULL DEFAULT '[]'::jsonb,
       inventory JSONB NOT NULL DEFAULT '{}'::jsonb,
       updated_at BIGINT NOT NULL DEFAULT 0
     );
+    ALTER TABLE minecraft_player_profiles
+      ADD COLUMN IF NOT EXISTS recent_victims JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE minecraft_player_profiles
+      ADD COLUMN IF NOT EXISTS recent_killers JSONB NOT NULL DEFAULT '[]'::jsonb;
     CREATE INDEX IF NOT EXISTS minecraft_player_profiles_username_lower
       ON minecraft_player_profiles (LOWER(username));
     CREATE INDEX IF NOT EXISTS minecraft_player_profiles_mode_kills
@@ -555,22 +561,31 @@ app.post('/api/minecraft/player-stats', minecraftPlayerStatsRateLimit, async (re
       }
     }
 
-    const inventory = body.inventory && typeof body.inventory === 'object' && !Array.isArray(body.inventory)
-      ? body.inventory
-      : { storage: [], armor: [], offhand: null, enderChest: [] };
-    const inventoryJson = JSON.stringify(inventory);
     const activityJson = JSON.stringify(dailyActivity);
-    if (Buffer.byteLength(inventoryJson, 'utf8') > 110000) {
-      return res.status(413).json({ error: 'Dane ekwipunku są zbyt duże.' });
-    }
+    const normalizeRecentPlayers = value => {
+      if (!Array.isArray(value)) return [];
+      return value.slice(0, 5).map(entry => {
+        const username = entry && typeof entry.username === 'string' ? entry.username.trim() : '';
+        const timestamp = Number(entry && entry.timestamp);
+        if (!/^[A-Za-z0-9_]{3,16}$/.test(username) ||
+            !Number.isSafeInteger(timestamp) || timestamp <= 0 || timestamp > Date.now() + 60000) {
+          return null;
+        }
+        return { username, timestamp };
+      }).filter(Boolean);
+    };
+    const recentVictims = normalizeRecentPlayers(body.recentVictims);
+    const recentKillers = normalizeRecentPlayers(body.recentKillers);
+    const recentVictimsJson = JSON.stringify(recentVictims);
+    const recentKillersJson = JSON.stringify(recentKillers);
 
     const now = Date.now();
     const result = await pool.query(
       `INSERT INTO minecraft_player_profiles
         (minecraft_uuid, username, mode, kills, deaths, killstreak, best_killstreak,
          blocks_broken, blocks_placed, mob_kills, playtime_seconds, money,
-         first_joined, last_seen, daily_activity, inventory, updated_at)
-       VALUES ($1, $2, 'anarchiaffa', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16)
+         first_joined, last_seen, daily_activity, recent_victims, recent_killers, inventory, updated_at)
+       VALUES ($1, $2, 'anarchiaffa', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16::jsonb, '{}'::jsonb, $17)
        ON CONFLICT (minecraft_uuid) DO UPDATE SET
          username = EXCLUDED.username,
          mode = 'anarchiaffa',
@@ -586,14 +601,16 @@ app.post('/api/minecraft/player-stats', minecraftPlayerStatsRateLimit, async (re
          first_joined = EXCLUDED.first_joined,
          last_seen = EXCLUDED.last_seen,
          daily_activity = EXCLUDED.daily_activity,
-         inventory = EXCLUDED.inventory,
+         recent_victims = EXCLUDED.recent_victims,
+         recent_killers = EXCLUDED.recent_killers,
+         inventory = '{}'::jsonb,
          updated_at = EXCLUDED.updated_at
        RETURNING updated_at`,
       [
         uuid, username, values.kills, values.deaths, values.killstreak,
         values.bestKillstreak, values.blocksBroken, values.blocksPlaced,
         values.mobKills, values.playtimeSeconds, money, values.firstJoined,
-        values.lastSeen, activityJson, inventoryJson, now
+        values.lastSeen, activityJson, recentVictimsJson, recentKillersJson, now
       ]
     );
 
@@ -737,7 +754,7 @@ app.get('/api/minecraft/my-profile', ownMinecraftProfileRateLimit, requireUser, 
       `SELECT minecraft_uuid, username, mode, kills, deaths, killstreak,
               best_killstreak, blocks_broken, blocks_placed, mob_kills,
               playtime_seconds, money, first_joined, last_seen,
-              daily_activity, inventory, updated_at
+              daily_activity, recent_victims, recent_killers, updated_at
        FROM minecraft_player_profiles
        WHERE minecraft_uuid = $1 AND mode = 'anarchiaffa'
        LIMIT 1`,
@@ -767,7 +784,8 @@ app.get('/api/minecraft/my-profile', ownMinecraftProfileRateLimit, requireUser, 
         firstJoined: Number(row.first_joined || 0),
         lastSeen: Number(row.last_seen || 0),
         dailyActivity: row.daily_activity || [],
-        inventory: row.inventory || { storage: [], armor: [], offhand: null, enderChest: [] },
+        recentVictims: row.recent_victims || [],
+        recentKillers: row.recent_killers || [],
         updatedAt: Number(row.updated_at || 0)
       }
     });
