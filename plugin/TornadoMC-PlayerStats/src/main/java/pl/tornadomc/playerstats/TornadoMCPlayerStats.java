@@ -145,6 +145,13 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         FileConfiguration config = getConfig();
         apiUrl = trimTrailingSlash(config.getString("api.url", "https://tornadomc.onrender.com"));
         apiSecret = config.getString("api.secret", "").trim();
+        if (apiSecret.isBlank() || apiSecret.equalsIgnoreCase("CHANGE_ME")) {
+            String environmentSecret = System.getenv("MINECRAFT_STATS_SECRET");
+            if (environmentSecret != null && !environmentSecret.isBlank()) {
+                apiSecret = environmentSecret.trim();
+                getLogger().info("Sekret API został pobrany ze zmiennej środowiskowej MINECRAFT_STATS_SECRET.");
+            }
+        }
         syncSeconds = Math.max(30L, config.getLong("sync-interval-seconds", DEFAULT_SYNC_SECONDS));
         List<String> worlds = config.getStringList("mode.worlds");
         if (worlds.isEmpty()) worlds = Arrays.asList("anarchiaffa", "world_nether", "world_the_end");
