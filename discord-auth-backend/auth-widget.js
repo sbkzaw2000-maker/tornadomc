@@ -1931,7 +1931,9 @@
     form.appendChild(submit);
 
     section.appendChild(form);
-    card.appendChild(section);
+    const accountDetails = card.querySelector('.tc-account-section');
+    if (accountDetails) accountDetails.after(section);
+    else card.appendChild(section);
 
     function setStatus(message, color) {
       status.textContent = message;
