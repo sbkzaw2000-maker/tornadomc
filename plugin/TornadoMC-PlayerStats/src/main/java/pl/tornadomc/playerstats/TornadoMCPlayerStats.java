@@ -409,55 +409,6 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         if (isUhcWorld(player.getWorld())) uhcPlaytimeCheckpoints.put(uuid, now);
     }
 
-    @EventHandler
-    public void onBlockBreak(BlockBreakEvent event) {
-        if (isModeWorld(event.getPlayer().getWorld())) getData(event.getPlayer()).blocksBroken++;
-    }
-
-    @EventHandler
-    public void onBlockPlace(BlockPlaceEvent event) {
-        if (isModeWorld(event.getPlayer().getWorld())) getData(event.getPlayer()).blocksPlaced++;
-    }
-
-    @EventHandler
-    public void onMobDeath(EntityDeathEvent event) {
-        LivingEntity entity = event.getEntity();
-        if (entity instanceof Player) return;
-        Player killer = entity.getKiller();
-        if (killer != null && isModeWorld(killer.getWorld())) getData(killer).mobKills++;
-    }
-
-    private void syncOnlinePlayers() {
-        // Dane globalne zasilaja sekcje "Statystyki serwera" na stronie glownej.
-        // Wysylamy je rowniez wtedy, gdy na serwerze nie ma zadnych graczy.
-        sendServerStats();
-
-        List<Map<String, Object>> batch = new ArrayList<>();
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!isModeWorld(player.getWorld())) continue;
-            updatePlaytime(player);
-            PlayerData data = getData(player);
-            data.username = player.getName();
-            data.lastSeen = System.currentTimeMillis();
-            batch.add(buildPayload(player, data));
-        }
-        saveProfiles();
-        for (Map<String, Object> payload : batch) sendProfile(payload);
-    }
-
-    private void updatePlaytime(Player player) {
-        UUID uuid = player.getUniqueId();
-        long now = System.currentTimeMillis();
-        Long previous = playtimeCheckpoints.put(uuid, now);
-        if (previous == null) return;
-        long elapsed = Math.max(0L, Math.min(600L, (now - previous) / 1000L));
-        if (elapsed == 0L) return;
-        PlayerData data = getData(player);
-        data.playtimeSeconds += elapsed;
-        data.activitySeconds.merge(LocalDate.now().toString(), elapsed, Long::sum);
-        pruneActivity(data);
-    }
-
     private void pruneActivity(PlayerData data) {
         LocalDate cutoff = LocalDate.now().minusDays(29);
         data.activitySeconds.keySet().removeIf(date -> {
