@@ -2,16 +2,21 @@ package pl.tornadomc.playerstats;
 
 import org.bukkit.Bukkit;
 import me.clip.placeholderapi.PlaceholderAPI;
+import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Projectile;
+import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -47,12 +52,17 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     private static final String MODE_ID = "anarchiaffa";
     private static final long DEFAULT_SYNC_SECONDS = 10L;
 
+    // Each mode is saved independently for the same Minecraft UUID.
     private final Map<UUID, PlayerData> profiles = new ConcurrentHashMap<>();
+    private final Map<UUID, PlayerData> uhcProfiles = new ConcurrentHashMap<>();
     private final Map<UUID, Long> playtimeCheckpoints = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> uhcPlaytimeCheckpoints = new ConcurrentHashMap<>();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     private File dataFile;
     private Set<String> modeWorlds;
+    private Set<String> playtimeWorlds;
+    private Set<String> uhcWorlds;
     private String apiUrl;
     private String apiSecret;
     private long syncSeconds;
@@ -79,23 +89,24 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (isModeWorld(player.getWorld())) {
-                updatePlaytime(player);
-                PlayerData data = getData(player);
-                data.lastSeen = System.currentTimeMillis();
-            }
+            updatePlaytime(player);
+            updateUhcPlaytime(player);
+            if (isModeWorld(player.getWorld())) getData(player).lastSeen = System.currentTimeMillis();
+            if (isUhcWorld(player.getWorld())) getUhcData(player).lastSeen = System.currentTimeMillis();
+            playtimeCheckpoints.remove(player.getUniqueId());
+            uhcPlaytimeCheckpoints.remove(player.getUniqueId());
         }
-        // Nie uruchamiamy nowych zadań Bukkit w onDisable; zapis lokalny
-        // zostanie wysłany przy następnym uruchomieniu/synchronizacji.
         saveProfiles();
     }
 
     private void setupPlaceholderApi() {
         placeholderApiEnabled = Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI");
         if (placeholderApiEnabled) {
-            getLogger().info("PlaceholderAPI wykryte. Czas gry będzie odczytywany bezpośrednio przez API PlaceholderAPI.");
+            boolean registered = new UhcPlaceholderExpansion(this).register();
+            if (registered) getLogger().info("Zarejestrowano placeholdery: %UHC_timeplayed%, %UHC_botkilled%, %UHC_death%.");
+            else getLogger().warning("Nie udało się zarejestrować expansion PlaceholderAPI UHC.");
         } else {
-            getLogger().warning("Nie wykryto PlaceholderAPI. Zainstaluj PlaceholderAPI oraz Statistic Expansion.");
+            getLogger().warning("Nie wykryto PlaceholderAPI. Placeholdery %UHC_*% nie będą dostępne.");
         }
     }
 
@@ -182,55 +193,127 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
             if (world != null && !world.isBlank()) normalized.add(world.toLowerCase(Locale.ROOT));
         }
         modeWorlds = Collections.unmodifiableSet(normalized);
+        playtimeWorlds = normalizeWorlds(config.getStringList("playtime.anarchiaffa-worlds"), Collections.singletonList("anarchiaffa"));
+        uhcWorlds = normalizeWorlds(config.getStringList("uhc.worlds"), Collections.singletonList("pvp_bot"));
+    }
+
+    private Set<String> normalizeWorlds(List<String> configured, List<String> fallback) {
+        List<String> source = configured == null || configured.isEmpty() ? fallback : configured;
+        Set<String> result = ConcurrentHashMap.newKeySet();
+        for (String world : source) if (world != null && !world.isBlank()) result.add(world.trim().toLowerCase(Locale.ROOT));
+        return Collections.unmodifiableSet(result);
+    }
+
+    private boolean isPlaytimeWorld(World world) {
+        return world != null && playtimeWorlds.contains(world.getName().toLowerCase(Locale.ROOT));
+    }
+
+    private boolean isUhcWorld(World world) {
+        return world != null && uhcWorlds.contains(world.getName().toLowerCase(Locale.ROOT));
     }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
-        if (!isModeWorld(player.getWorld())) return;
-        PlayerData data = getData(player);
         long now = System.currentTimeMillis();
-        if (data.firstJoined <= 0L) data.firstJoined = now;
-        data.username = player.getName();
-        data.lastSeen = now;
-        playtimeCheckpoints.put(player.getUniqueId(), now);
-        saveProfiles();
-        sendProfile(buildPayload(player, data));
+        if (isModeWorld(player.getWorld())) {
+            PlayerData data = getData(player);
+            if (data.firstJoined <= 0L) data.firstJoined = now;
+            data.username = player.getName();
+            data.lastSeen = now;
+            updatePlaytime(player);
+            saveProfiles();
+            sendProfile(buildPayload(player, data));
+        } else updatePlaytime(player);
+
+        if (isUhcWorld(player.getWorld())) {
+            PlayerData data = getUhcData(player);
+            if (data.firstJoined <= 0L) data.firstJoined = now;
+            data.username = player.getName();
+            data.lastSeen = now;
+            updateUhcPlaytime(player);
+            saveProfiles();
+            sendProfile(buildUhcPayload(player, data));
+        } else updateUhcPlaytime(player);
     }
 
     @EventHandler
     public void onWorldChange(PlayerChangedWorldEvent event) {
         Player player = event.getPlayer();
-        if (isModeWorld(event.getFrom())) updatePlaytime(player);
+        updatePlaytime(player);
+        updateUhcPlaytime(player);
+        long now = System.currentTimeMillis();
         if (isModeWorld(player.getWorld())) {
-            getData(player);
-            playtimeCheckpoints.put(player.getUniqueId(), System.currentTimeMillis());
-        } else {
-            playtimeCheckpoints.remove(player.getUniqueId());
+            PlayerData data = getData(player);
+            if (data.firstJoined <= 0L) data.firstJoined = now;
+            data.username = player.getName();
+            data.lastSeen = now;
+            sendProfile(buildPayload(player, data));
         }
+        if (isUhcWorld(player.getWorld())) {
+            PlayerData data = getUhcData(player);
+            if (data.firstJoined <= 0L) data.firstJoined = now;
+            data.username = player.getName();
+            data.lastSeen = now;
+            sendProfile(buildUhcPayload(player, data));
+        }
+        saveProfiles();
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
-        if (!isModeWorld(player.getWorld())) return;
         updatePlaytime(player);
+        updateUhcPlaytime(player);
+        long now = System.currentTimeMillis();
+        if (isModeWorld(player.getWorld())) {
+            PlayerData data = getData(player);
+            data.lastSeen = now;
+            saveProfiles();
+            sendProfile(buildPayload(player, data));
+        }
+        if (isUhcWorld(player.getWorld())) {
+            PlayerData data = getUhcData(player);
+            data.lastSeen = now;
+            saveProfiles();
+            sendProfile(buildUhcPayload(player, data));
+        }
         playtimeCheckpoints.remove(player.getUniqueId());
-        PlayerData data = getData(player);
-        data.lastSeen = System.currentTimeMillis();
-        saveProfiles();
-        sendProfile(buildPayload(player, data));
+        uhcPlaytimeCheckpoints.remove(player.getUniqueId());
     }
 
     @EventHandler
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player victim = event.getEntity();
+
+        if (isUhcWorld(victim.getWorld())) {
+            if (isBotEntity(victim)) {
+                Entity attacker = getCausingEntity(victim);
+                Player killer = victim.getKiller();
+                if (killer == null && attacker instanceof Player attackerPlayer) killer = attackerPlayer;
+                if (killer != null && !isBotEntity(killer)) {
+                    PlayerData killerData = getUhcData(killer);
+                    killerData.kills++;
+                    killerData.lastSeen = System.currentTimeMillis();
+                    sendProfile(buildUhcPayload(killer, killerData));
+                }
+            } else {
+                Entity attacker = getCausingEntity(victim);
+                if (attacker != null && isBotEntity(attacker)) {
+                    PlayerData victimData = getUhcData(victim);
+                    victimData.deaths++;
+                    victimData.lastSeen = System.currentTimeMillis();
+                    sendProfile(buildUhcPayload(victim, victimData));
+                }
+            }
+            saveProfiles();
+        }
+
         if (!isModeWorld(victim.getWorld())) return;
         PlayerData victimData = getData(victim);
         victimData.deaths++;
         victimData.currentStreak = 0;
         victimData.lastSeen = System.currentTimeMillis();
-
         Player killer = victim.getKiller();
         if (killer != null && !killer.getUniqueId().equals(victim.getUniqueId()) && isModeWorld(killer.getWorld())) {
             PlayerData killerData = getData(killer);
@@ -243,6 +326,87 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
             killerData.lastSeen = System.currentTimeMillis();
         }
         saveProfiles();
+    }
+
+    @EventHandler
+    public void onBlockBreak(BlockBreakEvent event) {
+        if (isModeWorld(event.getPlayer().getWorld())) getData(event.getPlayer()).blocksBroken++;
+    }
+
+    @EventHandler
+    public void onBlockPlace(BlockPlaceEvent event) {
+        if (isModeWorld(event.getPlayer().getWorld())) getData(event.getPlayer()).blocksPlaced++;
+    }
+
+    @EventHandler
+    public void onMobDeath(EntityDeathEvent event) {
+        LivingEntity entity = event.getEntity();
+        if (entity instanceof Player) return;
+        Player killer = entity.getKiller();
+        if (isUhcWorld(entity.getWorld()) && isBotEntity(entity) && killer != null && !isBotEntity(killer)) {
+            PlayerData data = getUhcData(killer);
+            data.kills++;
+            data.lastSeen = System.currentTimeMillis();
+            sendProfile(buildUhcPayload(killer, data));
+            saveProfiles();
+        }
+        if (killer != null && isModeWorld(killer.getWorld())) getData(killer).mobKills++;
+    }
+
+    private void syncOnlinePlayers() {
+        sendServerStats();
+        List<Map<String, Object>> batch = new ArrayList<>();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (isModeWorld(player.getWorld())) {
+                updatePlaytime(player);
+                PlayerData data = getData(player);
+                data.username = player.getName();
+                data.lastSeen = System.currentTimeMillis();
+                batch.add(buildPayload(player, data));
+            } else updatePlaytime(player);
+
+            if (isUhcWorld(player.getWorld())) {
+                updateUhcPlaytime(player);
+                PlayerData data = getUhcData(player);
+                data.username = player.getName();
+                data.lastSeen = System.currentTimeMillis();
+                batch.add(buildUhcPayload(player, data));
+            } else updateUhcPlaytime(player);
+        }
+        saveProfiles();
+        for (Map<String, Object> payload : batch) sendProfile(payload);
+    }
+
+    private void updatePlaytime(Player player) {
+        UUID uuid = player.getUniqueId();
+        long now = System.currentTimeMillis();
+        Long previous = playtimeCheckpoints.remove(uuid);
+        if (previous != null) {
+            long elapsed = Math.max(0L, Math.min(600L, (now - previous) / 1000L));
+            if (elapsed > 0L) {
+                PlayerData data = getData(player);
+                data.playtimeSeconds += elapsed;
+                data.activitySeconds.merge(LocalDate.now().toString(), elapsed, Long::sum);
+                pruneActivity(data);
+            }
+        }
+        if (isPlaytimeWorld(player.getWorld())) playtimeCheckpoints.put(uuid, now);
+    }
+
+    private void updateUhcPlaytime(Player player) {
+        UUID uuid = player.getUniqueId();
+        long now = System.currentTimeMillis();
+        Long previous = uhcPlaytimeCheckpoints.remove(uuid);
+        if (previous != null) {
+            long elapsed = Math.max(0L, Math.min(600L, (now - previous) / 1000L));
+            if (elapsed > 0L) {
+                PlayerData data = getUhcData(player);
+                data.playtimeSeconds += elapsed;
+                data.activitySeconds.merge(LocalDate.now().toString(), elapsed, Long::sum);
+                pruneActivity(data);
+            }
+        }
+        if (isUhcWorld(player.getWorld())) uhcPlaytimeCheckpoints.put(uuid, now);
     }
 
     @EventHandler
@@ -312,6 +476,39 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         return data;
     }
 
+    private PlayerData getUhcData(Player player) {
+        PlayerData data = uhcProfiles.computeIfAbsent(player.getUniqueId(), ignored -> new PlayerData());
+        data.username = player.getName();
+        if (data.firstJoined <= 0L) data.firstJoined = System.currentTimeMillis();
+        return data;
+    }
+
+    private boolean isBotEntity(Entity entity) {
+        if (entity == null) return false;
+        for (String metadata : Arrays.asList("NPC", "npc", "UHC_BOT", "uhc_bot", "BOT", "bot")) {
+            if (entity.hasMetadata(metadata)) return true;
+        }
+        for (String tag : entity.getScoreboardTags()) {
+            String normalized = tag.toLowerCase(Locale.ROOT);
+            if (normalized.equals("bot") || normalized.equals("npc") || normalized.equals("uhc_bot")) return true;
+        }
+        String name = entity instanceof Player player ? player.getName() : entity.getCustomName();
+        if (name == null) return false;
+        String normalized = name.replaceAll("(?i)§[0-9A-FK-OR]", "").toLowerCase(Locale.ROOT);
+        return normalized.startsWith("bot_") || normalized.startsWith("bot ") ||
+                normalized.contains("[bot]") || normalized.contains("uhc bot");
+    }
+
+    private Entity getCausingEntity(Player victim) {
+        if (!(victim.getLastDamageCause() instanceof EntityDamageByEntityEvent damage)) return null;
+        Entity damager = damage.getDamager();
+        if (damager instanceof Projectile projectile) {
+            ProjectileSource shooter = projectile.getShooter();
+            if (shooter instanceof Entity shooterEntity) return shooterEntity;
+        }
+        return damager;
+    }
+
     private Map<String, Object> buildPayload(Player player, PlayerData data) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("mode", MODE_ID);
@@ -324,11 +521,31 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         payload.put("blocksBroken", data.blocksBroken);
         payload.put("blocksPlaced", data.blocksPlaced);
         payload.put("mobKills", data.mobKills);
-        long placeholderPlaytime = readPlaytimeFromPlaceholderApi(player);
-        if (placeholderPlaytime >= 0L) data.playtimeSeconds = placeholderPlaytime;
         payload.put("playtimeSeconds", data.playtimeSeconds);
         Double balance = readVaultBalance(player);
         payload.put("money", balance != null && Double.isFinite(balance) ? Math.max(0D, balance) : null);
+        payload.put("firstJoined", data.firstJoined);
+        payload.put("lastSeen", data.lastSeen);
+        payload.put("dailyActivity", activityList(data));
+        payload.put("recentVictims", recentEventsList(data.recentVictims));
+        payload.put("recentKillers", recentEventsList(data.recentKillers));
+        return payload;
+    }
+
+    private Map<String, Object> buildUhcPayload(Player player, PlayerData data) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("mode", "uhc");
+        payload.put("uuid", player.getUniqueId().toString());
+        payload.put("username", player.getName());
+        payload.put("kills", data.kills);
+        payload.put("deaths", data.deaths);
+        payload.put("killstreak", 0L);
+        payload.put("bestKillstreak", 0L);
+        payload.put("blocksBroken", 0L);
+        payload.put("blocksPlaced", 0L);
+        payload.put("mobKills", 0L);
+        payload.put("playtimeSeconds", data.playtimeSeconds);
+        payload.put("money", null);
         payload.put("firstJoined", data.firstJoined);
         payload.put("lastSeen", data.lastSeen);
         payload.put("dailyActivity", activityList(data));
@@ -533,40 +750,45 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         try (FileInputStream input = new FileInputStream(dataFile)) {
             properties.load(input);
             for (String key : properties.stringPropertyNames()) {
-                if (!key.endsWith(".username")) continue;
+                if (!key.endsWith(".username") || key.endsWith(".uhc.username")) continue;
                 String uuidText = key.substring(0, key.length() - ".username".length());
-                try {
-                    UUID uuid = UUID.fromString(uuidText);
-                    String prefix = uuidText + ".";
-                    PlayerData data = new PlayerData();
-                    data.username = properties.getProperty(prefix + "username", "Unknown");
-                    data.kills = parseLong(properties, prefix + "kills");
-                    data.deaths = parseLong(properties, prefix + "deaths");
-                    data.currentStreak = parseLong(properties, prefix + "currentStreak");
-                    data.bestStreak = parseLong(properties, prefix + "bestStreak");
-                    data.blocksBroken = parseLong(properties, prefix + "blocksBroken");
-                    data.blocksPlaced = parseLong(properties, prefix + "blocksPlaced");
-                    data.mobKills = parseLong(properties, prefix + "mobKills");
-                    data.playtimeSeconds = parseLong(properties, prefix + "playtimeSeconds");
-                    data.firstJoined = parseLong(properties, prefix + "firstJoined");
-                    data.lastSeen = parseLong(properties, prefix + "lastSeen");
-                    for (String property : properties.stringPropertyNames()) {
-                        if (property.startsWith(prefix + "activity.")) {
-                            String day = property.substring((prefix + "activity.").length());
-                            data.activitySeconds.put(day, parseLong(properties, property));
-                        }
-                    }
-                    loadRecentEvents(data.recentVictims, properties.getProperty(prefix + "recentVictims", ""));
-                    loadRecentEvents(data.recentKillers, properties.getProperty(prefix + "recentKillers", ""));
-                    profiles.put(uuid, data);
-                } catch (IllegalArgumentException ignored) {
-                    getLogger().warning("Pominięto nieprawidłowy UUID w player-data.properties: " + uuidText);
-                }
+                try { profiles.put(UUID.fromString(uuidText), readPlayerData(properties, uuidText + ".")); }
+                catch (IllegalArgumentException ignored) { getLogger().warning("Pominięto nieprawidłowy UUID: " + uuidText); }
             }
-            getLogger().info("Wczytano profile graczy: " + profiles.size());
+            for (String key : properties.stringPropertyNames()) {
+                if (!key.endsWith(".uhc.username")) continue;
+                String uuidText = key.substring(0, key.length() - ".uhc.username".length());
+                try { uhcProfiles.put(UUID.fromString(uuidText), readPlayerData(properties, uuidText + ".uhc.")); }
+                catch (IllegalArgumentException ignored) { getLogger().warning("Pominięto nieprawidłowy UUID UHC: " + uuidText); }
+            }
+            getLogger().info("Wczytano profile: AnarchiaFFA=" + profiles.size() + ", UHC=" + uhcProfiles.size());
         } catch (Exception error) {
             getLogger().severe("Nie udało się wczytać player-data.properties: " + error.getMessage());
         }
+    }
+
+    private PlayerData readPlayerData(Properties properties, String prefix) {
+        PlayerData data = new PlayerData();
+        data.username = properties.getProperty(prefix + "username", "Unknown");
+        data.kills = parseLong(properties, prefix + "kills");
+        data.deaths = parseLong(properties, prefix + "deaths");
+        data.currentStreak = parseLong(properties, prefix + "currentStreak");
+        data.bestStreak = parseLong(properties, prefix + "bestStreak");
+        data.blocksBroken = parseLong(properties, prefix + "blocksBroken");
+        data.blocksPlaced = parseLong(properties, prefix + "blocksPlaced");
+        data.mobKills = parseLong(properties, prefix + "mobKills");
+        data.playtimeSeconds = parseLong(properties, prefix + "playtimeSeconds");
+        data.firstJoined = parseLong(properties, prefix + "firstJoined");
+        data.lastSeen = parseLong(properties, prefix + "lastSeen");
+        for (String property : properties.stringPropertyNames()) {
+            if (property.startsWith(prefix + "activity.")) {
+                String day = property.substring((prefix + "activity.").length());
+                data.activitySeconds.put(day, parseLong(properties, property));
+            }
+        }
+        loadRecentEvents(data.recentVictims, properties.getProperty(prefix + "recentVictims", ""));
+        loadRecentEvents(data.recentKillers, properties.getProperty(prefix + "recentKillers", ""));
+        return data;
     }
 
     private long parseLong(Properties properties, String key) {
@@ -581,28 +803,69 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
             return;
         }
         Properties properties = new Properties();
-        for (Map.Entry<UUID, PlayerData> entry : profiles.entrySet()) {
-            String prefix = entry.getKey().toString() + ".";
-            PlayerData data = entry.getValue();
-            properties.setProperty(prefix + "username", data.username == null ? "Unknown" : data.username);
-            properties.setProperty(prefix + "kills", String.valueOf(data.kills));
-            properties.setProperty(prefix + "deaths", String.valueOf(data.deaths));
-            properties.setProperty(prefix + "currentStreak", String.valueOf(data.currentStreak));
-            properties.setProperty(prefix + "bestStreak", String.valueOf(data.bestStreak));
-            properties.setProperty(prefix + "blocksBroken", String.valueOf(data.blocksBroken));
-            properties.setProperty(prefix + "blocksPlaced", String.valueOf(data.blocksPlaced));
-            properties.setProperty(prefix + "mobKills", String.valueOf(data.mobKills));
-            properties.setProperty(prefix + "playtimeSeconds", String.valueOf(data.playtimeSeconds));
-            properties.setProperty(prefix + "firstJoined", String.valueOf(data.firstJoined));
-            properties.setProperty(prefix + "lastSeen", String.valueOf(data.lastSeen));
-            data.activitySeconds.forEach((day, seconds) -> properties.setProperty(prefix + "activity." + day, String.valueOf(seconds)));
-            properties.setProperty(prefix + "recentVictims", encodeRecentEvents(data.recentVictims));
-            properties.setProperty(prefix + "recentKillers", encodeRecentEvents(data.recentKillers));
-        }
+        for (Map.Entry<UUID, PlayerData> entry : profiles.entrySet()) writePlayerData(properties, entry.getKey() + ".", entry.getValue());
+        for (Map.Entry<UUID, PlayerData> entry : uhcProfiles.entrySet()) writePlayerData(properties, entry.getKey() + ".uhc.", entry.getValue());
         try (FileOutputStream output = new FileOutputStream(dataFile)) {
-            properties.store(output, "TornadoMC PlayerStats - local backup");
+            properties.store(output, "TornadoMC PlayerStats - AnarchiaFFA and UHC backup");
         } catch (Exception error) {
             getLogger().severe("Nie udało się zapisać player-data.properties: " + error.getMessage());
+        }
+    }
+
+    private void writePlayerData(Properties properties, String prefix, PlayerData data) {
+        properties.setProperty(prefix + "username", data.username == null ? "Unknown" : data.username);
+        properties.setProperty(prefix + "kills", String.valueOf(data.kills));
+        properties.setProperty(prefix + "deaths", String.valueOf(data.deaths));
+        properties.setProperty(prefix + "currentStreak", String.valueOf(data.currentStreak));
+        properties.setProperty(prefix + "bestStreak", String.valueOf(data.bestStreak));
+        properties.setProperty(prefix + "blocksBroken", String.valueOf(data.blocksBroken));
+        properties.setProperty(prefix + "blocksPlaced", String.valueOf(data.blocksPlaced));
+        properties.setProperty(prefix + "mobKills", String.valueOf(data.mobKills));
+        properties.setProperty(prefix + "playtimeSeconds", String.valueOf(data.playtimeSeconds));
+        properties.setProperty(prefix + "firstJoined", String.valueOf(data.firstJoined));
+        properties.setProperty(prefix + "lastSeen", String.valueOf(data.lastSeen));
+        data.activitySeconds.forEach((day, seconds) -> properties.setProperty(prefix + "activity." + day, String.valueOf(seconds)));
+        properties.setProperty(prefix + "recentVictims", encodeRecentEvents(data.recentVictims));
+        properties.setProperty(prefix + "recentKillers", encodeRecentEvents(data.recentKillers));
+    }
+
+
+    private static String formatDuration(long seconds) {
+        long minutesTotal = Math.max(0L, seconds) / 60L;
+        long days = minutesTotal / 1440L;
+        long hours = (minutesTotal % 1440L) / 60L;
+        long minutes = minutesTotal % 60L;
+        StringBuilder text = new StringBuilder();
+        if (days > 0L) text.append(days).append("d ");
+        text.append(hours).append("h ").append(minutes).append("m");
+        return text.toString();
+    }
+
+    private static final class UhcPlaceholderExpansion extends PlaceholderExpansion {
+        private final TornadoMCPlayerStats plugin;
+        private UhcPlaceholderExpansion(TornadoMCPlayerStats plugin) { this.plugin = plugin; }
+        @Override public String getIdentifier() { return "UHC"; }
+        @Override public String getAuthor() { return "TornadoMC"; }
+        @Override public String getVersion() { return plugin.getDescription().getVersion(); }
+        @Override public boolean persist() { return true; }
+
+        @Override
+        public String onRequest(OfflinePlayer player, String params) {
+            if (player == null || player.getUniqueId() == null) return "0";
+            PlayerData data = plugin.uhcProfiles.get(player.getUniqueId());
+            if (data == null) {
+                return switch (params.toLowerCase(Locale.ROOT)) {
+                    case "timeplayed" -> "0h 0m";
+                    case "botkilled", "death" -> "0";
+                    default -> null;
+                };
+            }
+            return switch (params.toLowerCase(Locale.ROOT)) {
+                case "timeplayed" -> formatDuration(data.playtimeSeconds);
+                case "botkilled" -> String.valueOf(data.kills);
+                case "death" -> String.valueOf(data.deaths);
+                default -> null;
+            };
         }
     }
 
