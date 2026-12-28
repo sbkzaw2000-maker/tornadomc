@@ -186,6 +186,10 @@ async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS minecraft_player_profiles_mode_kills
       ON minecraft_player_profiles (mode, kills DESC);
 
+    CREATE TABLE IF NOT EXISTS minecraft_uhc_player_profiles (
+      LIKE minecraft_player_profiles INCLUDING ALL
+    );
+
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
       user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
@@ -512,45 +516,30 @@ app.post('/api/minecraft/player-stats', minecraftPlayerStatsRateLimit, async (re
     const expected = String(process.env.MINECRAFT_STATS_SECRET || '');
     const provided = String(req.get('x-minecraft-stats-key') || '');
     if (!expected) return res.status(503).json({ error: 'Statystyki Minecraft nie są skonfigurowane.' });
-    if (!timingSafeEqualText(provided, expected)) {
-      return res.status(403).json({ error: 'Nieprawidłowy klucz statystyk.' });
-    }
+    if (!timingSafeEqualText(provided, expected)) return res.status(403).json({ error: 'Nieprawidłowy klucz statystyk.' });
 
     const body = req.body || {};
     const mode = typeof body.mode === 'string' ? body.mode.trim().toLowerCase() : '';
-    if (mode !== 'anarchiaffa') {
-      return res.status(400).json({ error: 'Ten endpoint obsługuje wyłącznie tryb anarchiaffa.' });
-    }
+    if (!['anarchiaffa','uhc'].includes(mode)) return res.status(400).json({ error: 'Nieobsługiwany tryb statystyk Minecraft.' });
+    const table = mode === 'uhc' ? 'minecraft_uhc_player_profiles' : 'minecraft_player_profiles';
 
     const uuid = typeof body.uuid === 'string' ? body.uuid.trim().toLowerCase() : '';
     const username = typeof body.username === 'string' ? body.username.trim() : '';
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(uuid)) {
-      return res.status(400).json({ error: 'Nieprawidłowy UUID Minecraft.' });
-    }
-    if (!/^[A-Za-z0-9_]{3,16}$/.test(username)) {
-      return res.status(400).json({ error: 'Nieprawidłowy nick Minecraft.' });
-    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(uuid)) return res.status(400).json({ error: 'Nieprawidłowy UUID Minecraft.' });
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(username)) return res.status(400).json({ error: 'Nieprawidłowy nick Minecraft.' });
 
-    const integerFields = [
-      'kills', 'deaths', 'killstreak', 'bestKillstreak',
-      'blocksBroken', 'blocksPlaced', 'mobKills', 'playtimeSeconds',
-      'firstJoined', 'lastSeen'
-    ];
+    const integerFields = ['kills','deaths','killstreak','bestKillstreak','blocksBroken','blocksPlaced','mobKills','playtimeSeconds','firstJoined','lastSeen'];
     const values = {};
     for (const field of integerFields) {
       const value = Number(body[field] ?? 0);
-      if (!Number.isSafeInteger(value) || value < 0) {
-        return res.status(400).json({ error: 'Nieprawidłowa wartość pola: ' + field });
-      }
+      if (!Number.isSafeInteger(value) || value < 0) return res.status(400).json({ error: 'Nieprawidłowa wartość pola: ' + field });
       values[field] = value;
     }
 
     let money = null;
     if (body.money !== null && body.money !== undefined) {
       money = Number(body.money);
-      if (!Number.isFinite(money) || money < 0 || money > 1e15) {
-        return res.status(400).json({ error: 'Nieprawidłowe saldo gracza.' });
-      }
+      if (!Number.isFinite(money) || money < 0 || money > 1e15) return res.status(400).json({ error: 'Nieprawidłowe saldo gracza.' });
     }
 
     const dailyActivity = Array.isArray(body.dailyActivity) ? body.dailyActivity.slice(-30) : [];
@@ -565,60 +554,38 @@ app.post('/api/minecraft/player-stats', minecraftPlayerStatsRateLimit, async (re
     const normalizeRecentPlayers = value => {
       if (!Array.isArray(value)) return [];
       return value.slice(0, 5).map(entry => {
-        const username = entry && typeof entry.username === 'string' ? entry.username.trim() : '';
+        const name = entry && typeof entry.username === 'string' ? entry.username.trim() : '';
         const timestamp = Number(entry && entry.timestamp);
-        if (!/^[A-Za-z0-9_]{3,16}$/.test(username) ||
-            !Number.isSafeInteger(timestamp) || timestamp <= 0 || timestamp > Date.now() + 60000) {
-          return null;
-        }
-        return { username, timestamp };
+        if (!/^[A-Za-z0-9_]{3,16}$/.test(name) || !Number.isSafeInteger(timestamp) || timestamp <= 0 || timestamp > Date.now() + 60000) return null;
+        return { username:name, timestamp };
       }).filter(Boolean);
     };
-    const recentVictims = normalizeRecentPlayers(body.recentVictims);
-    const recentKillers = normalizeRecentPlayers(body.recentKillers);
-    const recentVictimsJson = JSON.stringify(recentVictims);
-    const recentKillersJson = JSON.stringify(recentKillers);
-
+    const recentVictimsJson = JSON.stringify(normalizeRecentPlayers(body.recentVictims));
+    const recentKillersJson = JSON.stringify(normalizeRecentPlayers(body.recentKillers));
     const now = Date.now();
-    const result = await pool.query(
-      `INSERT INTO minecraft_player_profiles
-        (minecraft_uuid, username, mode, kills, deaths, killstreak, best_killstreak,
-         blocks_broken, blocks_placed, mob_kills, playtime_seconds, money,
-         first_joined, last_seen, daily_activity, recent_victims, recent_killers, inventory, updated_at)
-       VALUES ($1, $2, 'anarchiaffa', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16::jsonb, '{}'::jsonb, $17)
-       ON CONFLICT (minecraft_uuid) DO UPDATE SET
-         username = EXCLUDED.username,
-         mode = 'anarchiaffa',
-         kills = EXCLUDED.kills,
-         deaths = EXCLUDED.deaths,
-         killstreak = EXCLUDED.killstreak,
-         best_killstreak = EXCLUDED.best_killstreak,
-         blocks_broken = EXCLUDED.blocks_broken,
-         blocks_placed = EXCLUDED.blocks_placed,
-         mob_kills = EXCLUDED.mob_kills,
-         playtime_seconds = EXCLUDED.playtime_seconds,
-         money = EXCLUDED.money,
-         first_joined = EXCLUDED.first_joined,
-         last_seen = EXCLUDED.last_seen,
-         daily_activity = EXCLUDED.daily_activity,
-         recent_victims = EXCLUDED.recent_victims,
-         recent_killers = EXCLUDED.recent_killers,
-         inventory = '{}'::jsonb,
-         updated_at = EXCLUDED.updated_at
-       RETURNING updated_at`,
-      [
-        uuid, username, values.kills, values.deaths, values.killstreak,
-        values.bestKillstreak, values.blocksBroken, values.blocksPlaced,
-        values.mobKills, values.playtimeSeconds, money, values.firstJoined,
-        values.lastSeen, activityJson, recentVictimsJson, recentKillersJson, now
-      ]
-    );
 
+    const result = await pool.query(
+      `INSERT INTO ${table}
+        (minecraft_uuid,username,mode,kills,deaths,killstreak,best_killstreak,
+         blocks_broken,blocks_placed,mob_kills,playtime_seconds,money,
+         first_joined,last_seen,daily_activity,recent_victims,recent_killers,inventory,updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16::jsonb,$17::jsonb,'{}'::jsonb,$18)
+       ON CONFLICT (minecraft_uuid) DO UPDATE SET
+         username=EXCLUDED.username,mode=EXCLUDED.mode,kills=EXCLUDED.kills,deaths=EXCLUDED.deaths,
+         killstreak=EXCLUDED.killstreak,best_killstreak=EXCLUDED.best_killstreak,
+         blocks_broken=EXCLUDED.blocks_broken,blocks_placed=EXCLUDED.blocks_placed,mob_kills=EXCLUDED.mob_kills,
+         playtime_seconds=EXCLUDED.playtime_seconds,money=EXCLUDED.money,
+         first_joined=EXCLUDED.first_joined,last_seen=EXCLUDED.last_seen,
+         daily_activity=EXCLUDED.daily_activity,recent_victims=EXCLUDED.recent_victims,
+         recent_killers=EXCLUDED.recent_killers,inventory='{}'::jsonb,updated_at=EXCLUDED.updated_at
+       RETURNING updated_at`,
+      [uuid,username,mode,values.kills,values.deaths,values.killstreak,values.bestKillstreak,
+       values.blocksBroken,values.blocksPlaced,values.mobKills,values.playtimeSeconds,money,
+       values.firstJoined,values.lastSeen,activityJson,recentVictimsJson,recentKillersJson,now]
+    );
     res.setHeader('Cache-Control', 'no-store');
-    return res.json({ ok: true, username, mode: 'anarchiaffa', updatedAt: Number(result.rows[0].updated_at) });
-  } catch (error) {
-    next(error);
-  }
+    return res.json({ok:true,username,mode,updatedAt:Number(result.rows[0].updated_at)});
+  } catch (error) { next(error); }
 });
 
 // Sesje są przechowywane w Neon PostgreSQL.
@@ -746,52 +713,41 @@ const ownMinecraftProfileRateLimit = rateLimit({
 app.get('/api/minecraft/my-profile', ownMinecraftProfileRateLimit, requireUser, async (req, res, next) => {
   try {
     const minecraftUuid = String(req.user.minecraft_uuid || '').trim().toLowerCase();
-    if (!minecraftUuid) {
-      return res.status(403).json({ error: 'Najpierw połącz konto Minecraft w swoim profilu TornadoMC.' });
-    }
+    if (!minecraftUuid) return res.status(403).json({ error: 'Najpierw połącz konto Minecraft w swoim profilu TornadoMC.' });
+
+    const mode = typeof req.query.mode === 'string' ? req.query.mode.trim().toLowerCase() : 'anarchiaffa';
+    if (!['anarchiaffa','uhc'].includes(mode)) return res.status(400).json({ error: 'Nieobsługiwany tryb profilu.' });
+    const table = mode === 'uhc' ? 'minecraft_uhc_player_profiles' : 'minecraft_player_profiles';
 
     const result = await pool.query(
-      `SELECT minecraft_uuid, username, mode, kills, deaths, killstreak,
-              best_killstreak, blocks_broken, blocks_placed, mob_kills,
-              playtime_seconds, money, first_joined, last_seen,
-              daily_activity, recent_victims, recent_killers, updated_at
-       FROM minecraft_player_profiles
-       WHERE minecraft_uuid = $1 AND mode = 'anarchiaffa'
-       LIMIT 1`,
+      `SELECT minecraft_uuid,username,mode,kills,deaths,killstreak,best_killstreak,
+              blocks_broken,blocks_placed,mob_kills,playtime_seconds,money,
+              first_joined,last_seen,daily_activity,recent_victims,recent_killers,updated_at
+       FROM ${table} WHERE minecraft_uuid=$1 LIMIT 1`,
       [minecraftUuid]
     );
     const row = result.rows[0];
     if (!row) {
-      return res.status(404).json({ error: 'Statystyki są jeszcze synchronizowane. Wejdź na serwer do trybu AnarchiaFFA i spróbuj ponownie za chwilę.' });
+      return res.status(404).json({
+        error: mode === 'uhc'
+          ? 'Statystyki UHC BOT pojawią się po pierwszej grze w tym trybie.'
+          : 'Statystyki AnarchiaFFA są jeszcze synchronizowane. Wejdź na serwer do trybu AnarchiaFFA i spróbuj ponownie za chwilę.'
+      });
     }
-
-    res.setHeader('Cache-Control', 'no-store, private');
-    res.setHeader('Vary', 'Cookie');
-    return res.json({
-      profile: {
-        uuid: row.minecraft_uuid,
-        username: row.username,
-        mode: row.mode,
-        kills: Number(row.kills || 0),
-        deaths: Number(row.deaths || 0),
-        killstreak: Number(row.killstreak || 0),
-        bestKillstreak: Number(row.best_killstreak || 0),
-        blocksBroken: Number(row.blocks_broken || 0),
-        blocksPlaced: Number(row.blocks_placed || 0),
-        mobKills: Number(row.mob_kills || 0),
-        playtimeSeconds: Number(row.playtime_seconds || 0),
-        money: row.money === null ? null : Number(row.money),
-        firstJoined: Number(row.first_joined || 0),
-        lastSeen: Number(row.last_seen || 0),
-        dailyActivity: row.daily_activity || [],
-        recentVictims: row.recent_victims || [],
-        recentKillers: row.recent_killers || [],
-        updatedAt: Number(row.updated_at || 0)
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
+    res.setHeader('Cache-Control','no-store, private');
+    res.setHeader('Vary','Cookie');
+    return res.json({profile:{
+      uuid:row.minecraft_uuid,username:row.username,mode:row.mode,
+      kills:Number(row.kills||0),deaths:Number(row.deaths||0),
+      killstreak:Number(row.killstreak||0),bestKillstreak:Number(row.best_killstreak||0),
+      blocksBroken:Number(row.blocks_broken||0),blocksPlaced:Number(row.blocks_placed||0),
+      mobKills:Number(row.mob_kills||0),playtimeSeconds:Number(row.playtime_seconds||0),
+      money:row.money===null?null:Number(row.money),
+      firstJoined:Number(row.first_joined||0),lastSeen:Number(row.last_seen||0),
+      dailyActivity:row.daily_activity||[],recentVictims:row.recent_victims||[],
+      recentKillers:row.recent_killers||[],updatedAt:Number(row.updated_at||0)
+    }});
+  } catch (error) { next(error); }
 });
 
 function publicUser(user) {
