@@ -18,10 +18,12 @@
   }
 
   function formatActivityTime(seconds) {
-    const total = Math.max(0, number(seconds));
-    const days = Math.floor(total / 86400);
-    const hours = Math.floor((total % 86400) / 3600);
-    return days + 'd ' + hours + 'h';
+    // Aktywność jest prezentowana osobno dla każdego dnia kalendarzowego.
+    // Nie pokazuj jednostki dni ani wartości przekraczającej długość jednego dnia.
+    const total = Math.min(86399, Math.max(0, Math.floor(number(seconds))));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    return hours + 'h ' + minutes + 'm';
   }
 
   function renderActivity(days) {
