@@ -3,6 +3,12 @@
   const API_BASE = 'https://tornadomc.onrender.com';
   const state = document.getElementById('profile-state');
   const content = document.getElementById('profile-content');
+  const modeSwitch = document.getElementById('profile-mode-switch');
+  const modeButtons = Array.from(modeSwitch.querySelectorAll('[data-profile-mode]'));
+  const queryMode = new URLSearchParams(window.location.search).get('mode');
+  let selectedMode = queryMode === 'uhc' ? 'uhc' : 'anarchiaffa';
+  let requestSequence = 0;
+  let renderedMode = null;
   const number = value => Number.isFinite(Number(value)) ? Number(value) : 0;
   const formatted = value => number(value).toLocaleString('pl-PL');
   const date = value => {
@@ -116,7 +122,14 @@
   }
 
   function renderAchievements(p) {
-    const achievements = [
+    const isUhc = p.mode === 'uhc';
+    const achievements = isUhc ? [
+      ['⚔','Pierwszy bot','Pokonaj pierwszego bota',p.kills>=1],
+      ['Ⅰ','Łowca botów','Pokonaj 10 botów',p.kills>=10],
+      ['Ⅱ','Pogromca botów','Pokonaj 50 botów',p.kills>=50],
+      ['★','Legenda UHC','Pokonaj 100 botów',p.kills>=100],
+      ['✦','Weteran UHC','Spędź 5 godzin w UHC BOT',p.playtimeSeconds>=18000]
+    ] : [
       ['⚔','Pierwsza krew','Zdobądź pierwsze zabójstwo',p.kills>=1],
       ['Ⅰ','Początkujący wojownik','Zdobądź 10 zabójstw',p.kills>=10],
       ['Ⅱ','Doświadczony wojownik','Zdobądź 50 zabójstw',p.kills>=50],
@@ -127,12 +140,22 @@
       ['◆','Łowca potworów','Pokonaj 100 mobów',p.mobKills>=100],
       ['▧','Budowniczy','Postaw 500 bloków',p.blocksPlaced>=500]
     ];
-    const root = document.getElementById('achievements'); root.replaceChildren();
+    const root = document.getElementById('achievements');
+    root.replaceChildren();
     for (const [icon,title,description,unlocked] of achievements) {
-      const card=document.createElement('div'); card.className='achievement'+(unlocked?' unlocked':'');
-      const symbol=document.createElement('span'); symbol.className='achievement-icon'; symbol.textContent=icon;
-      const text=document.createElement('span'); const strong=document.createElement('strong'); strong.textContent=title;
-      const small=document.createElement('small'); small.textContent=description; text.append(strong,small); card.append(symbol,text); root.append(card);
+      const card=document.createElement('div');
+      card.className='achievement'+(unlocked?' unlocked':'');
+      const symbol=document.createElement('span');
+      symbol.className='achievement-icon';
+      symbol.textContent=icon;
+      const text=document.createElement('span');
+      const strong=document.createElement('strong');
+      strong.textContent=title;
+      const small=document.createElement('small');
+      small.textContent=description;
+      text.append(strong,small);
+      card.append(symbol,text);
+      root.append(card);
     }
   }
 
@@ -141,74 +164,114 @@
   const AUTO_UPDATE_MS = 5000;
 
   function render(p) {
+    const isUhc = p.mode === 'uhc';
     lastRenderedUpdate = number(p.updatedAt);
+    renderedMode = p.mode || selectedMode;
     state.classList.remove('error');
-    document.title=p.username+' — Profil TornadoMC';
+    document.title=p.username+' — Profil TornadoMC — '+(isUhc?'UHC BOT':'AnarchiaFFA');
+    safeText(document.getElementById('mode-name'),isUhc?'UHC BOT':'ANARCHIAFFA');
+    safeText(document.getElementById('player-level-name'),isUhc?'UHC BOT':'ANARCHIAFFA');
     safeText(document.getElementById('player-username'),p.username);
     document.getElementById('player-skin').src='https://mc-heads.net/body/'+encodeURIComponent(p.uuid)+'/180';
     safeText(document.getElementById('first-joined'),'Pierwsze wejście: '+dateTime(p.firstJoined));
     safeText(document.getElementById('last-seen'),'Ostatnia aktywność: '+lastActivity(p.lastSeen));
+
+    safeText(document.getElementById('kills-label'),isUhc?'Zabite boty':'Zabójstwa');
+    safeText(document.getElementById('kills-description'),isUhc?'Boty pokonane w UHC BOT':'Gracze pokonani');
+    safeText(document.getElementById('deaths-label'),isUhc?'Śmierci od botów':'Śmierci');
+    safeText(document.getElementById('deaths-description'),isUhc?'Ile razy pokonał Cię bot':'Łączna liczba śmierci');
+    safeText(document.getElementById('kd-description'),isUhc?'Stosunek zabitych botów do śmierci':'Stosunek zabójstw do śmierci');
     safeText(document.getElementById('kills'),formatted(p.kills));
     safeText(document.getElementById('deaths'),formatted(p.deaths));
     const kd=p.deaths>0?p.kills/p.deaths:p.kills;
     safeText(document.getElementById('kd'),kd.toFixed(2).replace('.',','));
     safeText(document.getElementById('best-streak'),formatted(p.bestKillstreak));
     safeText(document.getElementById('current-streak'),formatted(p.killstreak));
-    const totalHours=Math.floor(number(p.playtimeSeconds)/3600);
-    const days=Math.floor(totalHours/24), hours=totalHours%24;
-    safeText(document.getElementById('playtime'),days.toLocaleString('pl-PL')+' d '+hours+' h');
+
+    const totalMinutes=Math.floor(number(p.playtimeSeconds)/60);
+    const days=Math.floor(totalMinutes/1440);
+    const hours=Math.floor((totalMinutes%1440)/60);
+    const minutes=totalMinutes%60;
+    const playtimeText=days>0?days+'d '+hours+'h '+minutes+'m':hours+'h '+minutes+'m';
+    safeText(document.getElementById('playtime'),playtimeText);
+    safeText(document.getElementById('playtime-description'),isUhc?'Łączny czas gry w UHC BOT':'Łączny czas na AnarchiaFFA');
     safeText(document.getElementById('money'),p.money===null||p.money===undefined?'—':number(p.money).toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2}));
     safeText(document.getElementById('blocks-broken'),formatted(p.blocksBroken));
     safeText(document.getElementById('blocks-placed'),formatted(p.blocksPlaced));
     safeText(document.getElementById('mob-kills'),formatted(p.mobKills));
     safeText(document.getElementById('updated-at'),date(p.updatedAt));
+
+    document.getElementById('best-streak-box').hidden=isUhc;
+    document.getElementById('current-streak-box').hidden=isUhc;
+    document.getElementById('money-box').hidden=isUhc;
+    document.getElementById('world-items-panel').hidden=isUhc;
+    document.getElementById('recent-victims-panel').hidden=isUhc;
+    document.getElementById('recent-killers-panel').hidden=isUhc;
+
+    modeButtons.forEach(button => {
+      const active=button.dataset.profileMode===selectedMode;
+      button.classList.toggle('is-active',active);
+      button.setAttribute('aria-pressed',String(active));
+    });
     renderActivity(p.dailyActivity);
     renderAchievements(p);
-    renderRecentPlayers('recent-victims', p.recentVictims);
-    renderRecentPlayers('recent-killers', p.recentKillers);
-    state.hidden=true; content.hidden=false;
+    renderRecentPlayers('recent-victims',p.recentVictims);
+    renderRecentPlayers('recent-killers',p.recentKillers);
+    state.hidden=true;
+    content.hidden=false;
   }
 
   async function load() {
-    if (requestInProgress) return;
-    requestInProgress = true;
+    const token=++requestSequence;
+    const mode=selectedMode;
     try {
-      const response=await fetch(API_BASE+'/api/minecraft/my-profile',{
-        method:'GET',
-        credentials:'include',
-        cache:'no-store',
-        headers:{'Accept':'application/json'}
+      const response=await fetch(API_BASE+'/api/minecraft/my-profile?mode='+encodeURIComponent(mode),{
+        method:'GET',credentials:'include',cache:'no-store',headers:{'Accept':'application/json'}
       });
       const data=await response.json().catch(()=>({}));
+      if(token!==requestSequence)return;
       if(response.status===401 || response.status===403) {
-        content.hidden = true;
-        showError(response.status===401
-          ? 'Zaloguj się do konta TornadoMC, aby zobaczyć swój profil Minecraft.'
-          : (data.error||'To konto nie ma połączonego konta Minecraft.'));
+        modeSwitch.hidden=true;
+        content.hidden=true;
+        showError(response.status===401?'Zaloguj się do konta TornadoMC, aby zobaczyć swój profil Minecraft.':(data.error||'To konto nie ma połączonego konta Minecraft.'));
         return;
       }
-      if(!response.ok) throw new Error(data.error||'Nie udało się pobrać statystyk i ekwipunku.');
-      if(!data.profile) throw new Error('API nie zwróciło danych Twojego profilu.');
-
-      // Nie przebudowuj widoku, jeśli plugin nie wysłał jeszcze nowszego snapshotu.
-      const serverUpdate = number(data.profile.updatedAt);
-      if (lastRenderedUpdate === null || serverUpdate !== lastRenderedUpdate) {
-        render(data.profile);
+      modeSwitch.hidden=false;
+      if(response.status===404) {
+        content.hidden=true;
+        showError(data.error || (mode==='uhc'?'Statystyki UHC BOT pojawią się po pierwszej grze w tym trybie.':'Nie znaleziono statystyk AnarchiaFFA.'));
+        return;
       }
+      if(!response.ok)throw new Error(data.error||'Nie udało się pobrać statystyk profilu.');
+      if(!data.profile)throw new Error('API nie zwróciło danych Twojego profilu.');
+      const serverUpdate=number(data.profile.updatedAt);
+      if(renderedMode!==mode || lastRenderedUpdate===null || serverUpdate!==lastRenderedUpdate)render(data.profile);
+      else {state.hidden=true;content.hidden=false;}
     } catch(error) {
-      // Brak sesji lub odłączenie konta natychmiast ukrywa prywatne dane.
-      if (/Zaloguj się/.test(error.message||'')) {
-        content.hidden = true;
-        showError(error.message);
-      } else if (content.hidden) {
-        showError(error.message||'Nie udało się połączyć z serwerem.');
-      }
-      // Przy chwilowym błędzie sieci nie kasuj ostatniego poprawnego widoku.
+      if(token!==requestSequence)return;
+      if(content.hidden)showError(error.message||'Nie udało się połączyć z serwerem.');
     } finally {
-      requestInProgress = false;
-      window.setTimeout(load, AUTO_UPDATE_MS);
+      if(token===requestSequence)window.setTimeout(load,AUTO_UPDATE_MS);
     }
   }
+
+  function selectMode(mode) {
+    if(!['anarchiaffa','uhc'].includes(mode)||mode===selectedMode)return;
+    selectedMode=mode;
+    const url=new URL(window.location.href);
+    url.searchParams.set('mode',mode);
+    window.history.replaceState({},'',url.toString());
+    modeButtons.forEach(button=>{
+      const active=button.dataset.profileMode===selectedMode;
+      button.classList.toggle('is-active',active);
+      button.setAttribute('aria-pressed',String(active));
+    });
+    content.hidden=true;
+    showError('Ładowanie statystyk '+(mode==='uhc'?'UHC BOT':'AnarchiaFFA')+'…');
+    load();
+  }
+
+  modeButtons.forEach(button=>button.addEventListener('click',()=>selectMode(button.dataset.profileMode)));
 
   load();
 })();
