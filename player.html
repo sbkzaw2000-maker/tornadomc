@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#06101a">
-  <meta name="description" content="Profil gracza TornadoMC — statystyki trybu AnarchiaFFA.">
+  <meta name="description" content="Profil gracza TornadoMC — statystyki AnarchiaFFA i UHC BOT.">
   <title>Profil gracza — TornadoMC</title>
   <link rel="stylesheet" href="player.css?v=20261227-pvp-history">
   <link rel="stylesheet" href="tornadomc-theme.css?v=20261228-classic-blue">
@@ -16,38 +16,42 @@
   </nav>
   <main class="profile-wrap">
     <div id="profile-state" class="state-card">Ładowanie profilu gracza…</div>
+    <div id="profile-mode-switch" class="mode-switch" role="group" aria-label="Wybór trybu statystyk" hidden>
+      <button type="button" class="mode-tab is-active" data-profile-mode="anarchiaffa" aria-pressed="true">AnarchiaFFA</button>
+      <button type="button" class="mode-tab" data-profile-mode="uhc" aria-pressed="false">UHC BOT</button>
+    </div>
     <div id="profile-content" hidden>
       <section class="player-card panel">
         <div class="player-skin-wrap"><img id="player-skin" class="player-skin" alt="Skin gracza" loading="eager"></div>
         <div class="player-main">
-          <div class="player-mode">TORNADOMC.PL <span>•</span> ANARCHIAFFA</div>
+          <div class="player-mode">TORNADOMC.PL <span>•</span> <strong id="mode-name">ANARCHIAFFA</strong></div>
           <h1 id="player-username">Gracz</h1>
           <div class="player-subtitle">PROFIL GRACZA</div>
           <div class="player-dates"><span id="first-joined">Pierwsze wejście: —</span><span id="last-seen">Ostatnia aktywność: —</span></div>
         </div>
-        <div class="player-level"><span class="level-dot"></span> ANARCHIAFFA</div>
+        <div class="player-level"><span class="level-dot"></span> <span id="player-level-name">ANARCHIAFFA</span></div>
       </section>
       <div class="profile-columns">
         <div class="profile-column">
       <section class="panel section-panel">
         <div class="section-title"><span class="title-icon">✦</span><h2>Statystyki walki</h2></div>
         <div class="stats-grid four">
-          <article class="stat-box"><span>Zabójstwa</span><strong id="kills">0</strong><small>Gracze pokonani</small></article>
-          <article class="stat-box"><span>Śmierci</span><strong id="deaths">0</strong><small>Łączna liczba śmierci</small></article>
-          <article class="stat-box"><span>K / D</span><strong id="kd">0,00</strong><small>Stosunek zabójstw do śmierci</small></article>
-          <article class="stat-box"><span>Najlepsza seria</span><strong id="best-streak">0</strong><small>Zabójstwa bez śmierci</small></article>
+          <article class="stat-box" id="kills-box"><span id="kills-label">Zabójstwa</span><strong id="kills">0</strong><small id="kills-description">Gracze pokonani</small></article>
+          <article class="stat-box" id="deaths-box"><span id="deaths-label">Śmierci</span><strong id="deaths">0</strong><small id="deaths-description">Łączna liczba śmierci</small></article>
+          <article class="stat-box" id="kd-box"><span>K / D</span><strong id="kd">0,00</strong><small id="kd-description">Stosunek zabójstw do śmierci</small></article>
+          <article class="stat-box" id="best-streak-box"><span>Najlepsza seria</span><strong id="best-streak">0</strong><small>Zabójstwa bez śmierci</small></article>
         </div>
         <div class="stats-grid three secondary-stats">
-          <article class="stat-box"><span>Aktualna seria</span><strong id="current-streak">0</strong><small>Obecna passa</small></article>
-          <article class="stat-box"><span>Czas gry</span><strong id="playtime">0 h</strong><small>Łączny czas na AnarchiaFFA</small></article>
-          <article class="stat-box"><span>Stan konta</span><strong id="money">—</strong></article>
+          <article class="stat-box" id="current-streak-box"><span>Aktualna seria</span><strong id="current-streak">0</strong><small>Obecna passa</small></article>
+          <article class="stat-box" id="playtime-box"><span>Czas gry</span><strong id="playtime">0 h</strong><small id="playtime-description">Łączny czas na AnarchiaFFA</small></article>
+          <article class="stat-box" id="money-box"><span>Stan konta</span><strong id="money">—</strong></article>
         </div>
       </section>
-      <section class="panel section-panel">
+      <section class="panel section-panel" id="activity-panel">
         <div class="section-title"><span class="title-icon">▥</span><h2>Aktywność — ostatnie 7 dni</h2></div>
         <div id="activity-chart" class="activity-chart" aria-label="Aktywność gracza w ostatnich siedmiu dniach"></div>
       </section>
-      <section class="panel section-panel">
+      <section class="panel section-panel" id="world-items-panel">
         <div class="section-title"><span class="title-icon">◈</span><h2>Świat i przedmioty</h2></div>
         <div class="stats-grid four">
           <article class="stat-box"><span>Zniszczone bloki</span><strong id="blocks-broken">0</strong><small>Łącznie</small></article>
@@ -58,15 +62,15 @@
       </section>
         </div>
         <div class="profile-column">
-      <section class="panel section-panel">
+      <section class="panel section-panel" id="achievements-panel">
         <div class="section-title"><span class="title-icon">◇</span><h2>Osiągnięcia</h2></div>
         <div id="achievements" class="achievement-grid"></div>
       </section>
-      <section class="panel section-panel">
+      <section class="panel section-panel" id="recent-victims-panel">
         <div class="section-title"><span class="title-icon">⚔</span><h2>Twoje ostatnie ofiary</h2></div>
         <div id="recent-victims" class="recent-player-list"><p class="recent-empty">—</p></div>
       </section>
-      <section class="panel section-panel">
+      <section class="panel section-panel" id="recent-killers-panel">
         <div class="section-title"><span class="title-icon">☠</span><h2>Ostatnio pokonali Cię</h2></div>
         <div id="recent-killers" class="recent-player-list"><p class="recent-empty">—</p></div>
       </section>
