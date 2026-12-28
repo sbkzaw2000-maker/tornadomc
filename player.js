@@ -9,6 +9,20 @@
     const time = number(value);
     return time ? new Date(time).toLocaleDateString('pl-PL', { year:'numeric', month:'2-digit', day:'2-digit' }) : '—';
   };
+  const dateTime = value => {
+    const time = number(value);
+    if (!time) return '—';
+    return new Date(time).toLocaleString('pl-PL', {
+      day:'2-digit', month:'2-digit', year:'numeric',
+      hour:'2-digit', minute:'2-digit', hour12:false
+    }).replace(',', '');
+  };
+  const lastActivity = value => {
+    const time = number(value);
+    if (!time) return '—';
+    const age = Date.now() - time;
+    return age >= -30000 && age <= 60000 ? 'teraz' : dateTime(time);
+  };
   const safeText = (element, value) => { if (element) element.textContent = value; };
 
   function showError(message) {
@@ -132,8 +146,8 @@
     document.title=p.username+' — Profil TornadoMC';
     safeText(document.getElementById('player-username'),p.username);
     document.getElementById('player-skin').src='https://mc-heads.net/body/'+encodeURIComponent(p.uuid)+'/180';
-    safeText(document.getElementById('first-joined'),'Pierwsze wejście: '+date(p.firstJoined));
-    safeText(document.getElementById('last-seen'),'Ostatnia aktywność: '+date(p.lastSeen));
+    safeText(document.getElementById('first-joined'),'Pierwsze wejście: '+dateTime(p.firstJoined));
+    safeText(document.getElementById('last-seen'),'Ostatnia aktywność: '+lastActivity(p.lastSeen));
     safeText(document.getElementById('kills'),formatted(p.kills));
     safeText(document.getElementById('deaths'),formatted(p.deaths));
     const kd=p.deaths>0?p.kills/p.deaths:p.kills;
