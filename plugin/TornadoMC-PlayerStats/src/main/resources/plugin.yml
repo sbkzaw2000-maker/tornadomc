@@ -5,4 +5,4 @@ api-version: '1.21'
 softdepend: [PlaceholderAPI]
 author: TornadoMC
 website: https://tornadomc.pl
-description: Oddzielne statystyki AnarchiaFFA i UHC BOT dla TornadoMC.
+description: Oddzielne statystyki AnarchiaFFA i Sword Bot dla TornadoMC.
