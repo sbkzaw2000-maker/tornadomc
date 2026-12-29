@@ -201,6 +201,24 @@
     safeText(document.getElementById('mob-kills'),formatted(p.mobKills));
     safeText(document.getElementById('updated-at'),date(p.updatedAt));
 
+    const gameModeStats = p.gameModeStats && typeof p.gameModeStats === 'object' ? p.gameModeStats : {};
+    const gameModeRows = [
+      ['sword-netherite-kills','netheriteKills'],
+      ['sword-netherite-deaths','netheriteDeaths'],
+      ['sword-diamond-kills','diamondKills'],
+      ['sword-diamond-deaths','diamondDeaths'],
+      ['sword-iron-kills','ironKills'],
+      ['sword-iron-deaths','ironDeaths'],
+      ['sword-axe-pvp-kills','axePvpKills'],
+      ['sword-axe-pvp-deaths','axePvpDeaths'],
+      ['sword-sumo-kills','sumoKills'],
+      ['sword-sumo-deaths','sumoDeaths']
+    ];
+    for (const [elementId, field] of gameModeRows) {
+      safeText(document.getElementById(elementId), formatted(gameModeStats[field]));
+    }
+    document.getElementById('sword-mode-stats-panel').hidden = !isUhc;
+
     document.getElementById('best-streak-box').hidden=isUhc;
     document.getElementById('current-streak-box').hidden=isUhc;
     document.getElementById('money-box').hidden=isUhc;
