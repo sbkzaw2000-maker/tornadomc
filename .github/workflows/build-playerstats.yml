@@ -26,5 +26,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: TornadoMC-PlayerStats-1.10.0
-          path: plugin/TornadoMC-PlayerStats/target/TornadoMC-PlayerStats-1.9.0.jar
+          path: plugin/TornadoMC-PlayerStats/target/TornadoMC-PlayerStats-1.10.0.jar
           if-no-files-found: error
