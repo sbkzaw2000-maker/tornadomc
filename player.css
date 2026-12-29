@@ -38,3 +38,16 @@
 .mode-switch[hidden]{display:none!important}
 .stat-box[hidden],.section-panel[hidden]{display:none!important}
 @media(max-width:520px){.mode-tab{flex:1;padding:10px 8px;font-size:10px}}
+
+.sword-mode-table-wrap{width:100%;overflow-x:auto;border:1px solid #403522;background:#19140f}
+.sword-mode-table{width:100%;border-collapse:collapse;min-width:320px;font-variant-numeric:tabular-nums}
+.sword-mode-table th,.sword-mode-table td{padding:12px 14px;border-bottom:1px solid #403522;text-align:left;font-size:11px}
+.sword-mode-table thead th{background:#2b2318;color:var(--muted);font-size:9px;font-weight:900;letter-spacing:.8px;text-transform:uppercase}
+.sword-mode-table tbody th{color:var(--ink);font-weight:800;letter-spacing:.2px}
+.sword-mode-table tbody td{color:var(--gold);font-weight:900}
+.sword-mode-table tbody tr:last-child th,.sword-mode-table tbody tr:last-child td{border-bottom:0}
+.sword-mode-table tbody tr:hover{background:#2a2117}
+.sword-mode-table td{text-align:center}
+.sword-mode-table thead th:nth-child(n+2){text-align:center}
+@media(max-width:520px){.sword-mode-table th,.sword-mode-table td{padding:10px 8px;font-size:10px}}
+
