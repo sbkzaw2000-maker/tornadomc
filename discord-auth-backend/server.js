@@ -186,9 +186,14 @@ async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS minecraft_player_profiles_mode_kills
       ON minecraft_player_profiles (mode, kills DESC);
 
+    ALTER TABLE minecraft_player_profiles
+      ADD COLUMN IF NOT EXISTS game_mode_stats JSONB NOT NULL DEFAULT '{}'::jsonb;
+
     CREATE TABLE IF NOT EXISTS minecraft_uhc_player_profiles (
       LIKE minecraft_player_profiles INCLUDING ALL
     );
+    ALTER TABLE minecraft_uhc_player_profiles
+      ADD COLUMN IF NOT EXISTS game_mode_stats JSONB NOT NULL DEFAULT '{}'::jsonb;
 
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
@@ -536,6 +541,21 @@ app.post('/api/minecraft/player-stats', minecraftPlayerStatsRateLimit, async (re
       values[field] = value;
     }
 
+    const gameModeKeys = [
+      'netheriteKills','netheriteDeaths','diamondKills','diamondDeaths',
+      'ironKills','ironDeaths','axePvpKills','axePvpDeaths','sumoKills','sumoDeaths'
+    ];
+    const incomingGameModeStats = body.gameModeStats && typeof body.gameModeStats === 'object' && !Array.isArray(body.gameModeStats)
+      ? body.gameModeStats : {};
+    const gameModeStats = {};
+    for (const key of gameModeKeys) {
+      const value = Number(incomingGameModeStats[key] ?? 0);
+      if (!Number.isSafeInteger(value) || value < 0) {
+        return res.status(400).json({ error: 'Nieprawidłowa wartość statystyki Sword Bot: ' + key });
+      }
+      gameModeStats[key] = value;
+    }
+
     let money = null;
     if (body.money !== null && body.money !== undefined) {
       money = Number(body.money);
@@ -564,12 +584,13 @@ app.post('/api/minecraft/player-stats', minecraftPlayerStatsRateLimit, async (re
     const recentKillersJson = JSON.stringify(normalizeRecentPlayers(body.recentKillers));
     const now = Date.now();
 
+    const gameModeStatsJson = JSON.stringify(gameModeStats);
     const result = await pool.query(
       `INSERT INTO ${table}
         (minecraft_uuid,username,mode,kills,deaths,killstreak,best_killstreak,
          blocks_broken,blocks_placed,mob_kills,playtime_seconds,money,
-         first_joined,last_seen,daily_activity,recent_victims,recent_killers,inventory,updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16::jsonb,$17::jsonb,'{}'::jsonb,$18)
+         first_joined,last_seen,daily_activity,recent_victims,recent_killers,game_mode_stats,inventory,updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16::jsonb,$17::jsonb,$18::jsonb,'{}'::jsonb,$19)
        ON CONFLICT (minecraft_uuid) DO UPDATE SET
          username=EXCLUDED.username,mode=EXCLUDED.mode,kills=EXCLUDED.kills,deaths=EXCLUDED.deaths,
          killstreak=EXCLUDED.killstreak,best_killstreak=EXCLUDED.best_killstreak,
@@ -577,11 +598,12 @@ app.post('/api/minecraft/player-stats', minecraftPlayerStatsRateLimit, async (re
          playtime_seconds=EXCLUDED.playtime_seconds,money=EXCLUDED.money,
          first_joined=EXCLUDED.first_joined,last_seen=EXCLUDED.last_seen,
          daily_activity=EXCLUDED.daily_activity,recent_victims=EXCLUDED.recent_victims,
-         recent_killers=EXCLUDED.recent_killers,inventory='{}'::jsonb,updated_at=EXCLUDED.updated_at
+         recent_killers=EXCLUDED.recent_killers,game_mode_stats=EXCLUDED.game_mode_stats,
+         inventory='{}'::jsonb,updated_at=EXCLUDED.updated_at
        RETURNING updated_at`,
       [uuid,username,mode,values.kills,values.deaths,values.killstreak,values.bestKillstreak,
        values.blocksBroken,values.blocksPlaced,values.mobKills,values.playtimeSeconds,money,
-       values.firstJoined,values.lastSeen,activityJson,recentVictimsJson,recentKillersJson,now]
+       values.firstJoined,values.lastSeen,activityJson,recentVictimsJson,recentKillersJson,gameModeStatsJson,now]
     );
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ok:true,username,mode,updatedAt:Number(result.rows[0].updated_at)});
@@ -722,7 +744,7 @@ app.get('/api/minecraft/my-profile', ownMinecraftProfileRateLimit, requireUser, 
     const result = await pool.query(
       `SELECT minecraft_uuid,username,mode,kills,deaths,killstreak,best_killstreak,
               blocks_broken,blocks_placed,mob_kills,playtime_seconds,money,
-              first_joined,last_seen,daily_activity,recent_victims,recent_killers,updated_at
+              first_joined,last_seen,daily_activity,recent_victims,recent_killers,game_mode_stats,updated_at
        FROM ${table} WHERE minecraft_uuid=$1 LIMIT 1`,
       [minecraftUuid]
     );
@@ -745,7 +767,7 @@ app.get('/api/minecraft/my-profile', ownMinecraftProfileRateLimit, requireUser, 
       money:row.money===null?null:Number(row.money),
       firstJoined:Number(row.first_joined||0),lastSeen:Number(row.last_seen||0),
       dailyActivity:row.daily_activity||[],recentVictims:row.recent_victims||[],
-      recentKillers:row.recent_killers||[],updatedAt:Number(row.updated_at||0)
+      recentKillers:row.recent_killers||[],gameModeStats:row.game_mode_stats||{},updatedAt:Number(row.updated_at||0)
     }});
   } catch (error) { next(error); }
 });
