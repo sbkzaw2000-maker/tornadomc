@@ -12,6 +12,7 @@ import org.bukkit.entity.Projectile;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -57,6 +58,8 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     private final Map<UUID, PlayerData> uhcProfiles = new ConcurrentHashMap<>();
     private final Map<UUID, Long> playtimeCheckpoints = new ConcurrentHashMap<>();
     private final Map<UUID, Long> uhcPlaytimeCheckpoints = new ConcurrentHashMap<>();
+    // Ostatni atakujący w UHC, ponieważ NPC/boty często nie ustawiają Entity#getKiller().
+    private final Map<UUID, UhcDamageRecord> uhcLastDamagers = new ConcurrentHashMap<>();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     private File dataFile;
@@ -287,14 +290,18 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         Player victim = event.getEntity();
 
         if (isUhcWorld(victim.getWorld())) {
+            UhcDamageRecord record = takeRecentUhcDamager(victim);
             Entity attacker = getCausingEntity(victim);
 
             if (isUhcBot(victim)) {
-                // NPC graczy często nie mają metadanych BOT i nie są prawdziwymi
-                // graczami na liście online. Wtedy również traktujemy ich jako boty.
-                Player killer = victim.getKiller();
-                if (killer == null && attacker instanceof Player attackerPlayer && isRealOnlinePlayer(attackerPlayer)) {
-                    killer = attackerPlayer;
+                Player killer = null;
+                if (record != null && record.realPlayerAttacker) {
+                    killer = Bukkit.getPlayer(record.attackerUuid);
+                }
+                if (killer == null) {
+                    Player fallback = victim.getKiller();
+                    if (isRealOnlinePlayer(fallback)) killer = fallback;
+                    else if (attacker instanceof Player attackerPlayer && isRealOnlinePlayer(attackerPlayer)) killer = attackerPlayer;
                 }
 
                 if (isRealOnlinePlayer(killer) && !killer.getUniqueId().equals(victim.getUniqueId())) {
@@ -303,15 +310,22 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
                     killerData.username = killer.getName();
                     killerData.lastSeen = System.currentTimeMillis();
                     sendProfile(buildUhcPayload(killer, killerData));
-                    getLogger().fine("UHC BOT: " + killer.getName() + " pokonał NPC gracza.");
+                    getLogger().info("UHC BOT: naliczono zabójstwo graczowi " + killer.getName() + ".");
+                } else {
+                    getLogger().fine("UHC BOT: zgon NPC gracza, ale nie odnaleziono atakującego gracza.");
                 }
-            } else if (attacker != null && isUhcBot(attacker)) {
-                PlayerData victimData = getUhcData(victim);
-                victimData.deaths++;
-                victimData.username = victim.getName();
-                victimData.lastSeen = System.currentTimeMillis();
-                sendProfile(buildUhcPayload(victim, victimData));
-                getLogger().fine("UHC BOT: bot pokonał gracza " + victim.getName() + ".");
+            } else {
+                boolean botKilledPlayer = record != null
+                        ? !record.realPlayerAttacker
+                        : attacker != null && isUhcBot(attacker);
+                if (botKilledPlayer) {
+                    PlayerData victimData = getUhcData(victim);
+                    victimData.deaths++;
+                    victimData.username = victim.getName();
+                    victimData.lastSeen = System.currentTimeMillis();
+                    sendProfile(buildUhcPayload(victim, victimData));
+                    getLogger().info("UHC BOT: naliczono śmierć graczowi " + victim.getName() + ".");
+                }
             }
 
             saveProfiles();
@@ -346,24 +360,53 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         if (isModeWorld(event.getPlayer().getWorld())) getData(event.getPlayer()).blocksPlaced++;
     }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onUhcEntityDamage(EntityDamageByEntityEvent event) {
+        Entity victim = event.getEntity();
+        if (!isUhcWorld(victim.getWorld())) return;
+
+        Entity attacker = unwrapDamager(event.getDamager());
+        if (attacker == null) return;
+
+        boolean realPlayer = attacker instanceof Player player && isRealOnlinePlayer(player);
+        // Zapamiętujemy także NPC i encje sterowane przez boty — ich API zwykle
+        // nie uzupełnia getKiller(), choć normalne zdarzenie obrażeń jest wywołane.
+        uhcLastDamagers.put(victim.getUniqueId(),
+                new UhcDamageRecord(attacker.getUniqueId(), realPlayer, System.currentTimeMillis()));
+    }
+
     @EventHandler
     public void onMobDeath(EntityDeathEvent event) {
         LivingEntity entity = event.getEntity();
-        // PlayerDeathEvent jest obsługiwany osobno, aby nie naliczyć zabójstwa dwa razy.
-        if (entity instanceof Player) return;
 
-        Player killer = entity.getKiller();
-        // W świecie UHC BOT każda zabita żywa encja niebędąca graczem jest botem
-        // (część pluginów botów nie dodaje własnych metadata ani nazw).
-        if (isUhcWorld(entity.getWorld()) && isRealOnlinePlayer(killer)) {
-            PlayerData data = getUhcData(killer);
-            data.kills++;
-            data.username = killer.getName();
-            data.lastSeen = System.currentTimeMillis();
-            sendProfile(buildUhcPayload(killer, data));
-            saveProfiles();
+        if (isUhcWorld(entity.getWorld())) {
+            // PlayerDeathEvent dziedziczy po EntityDeathEvent i ma osobny handler.
+            // Tutaj obsługujemy moby/encje NPC niebędące prawdziwymi graczami.
+            if (!(entity instanceof Player)) {
+                UhcDamageRecord record = takeRecentUhcDamager(entity);
+                Player killer = null;
+                if (record != null && record.realPlayerAttacker) {
+                    killer = Bukkit.getPlayer(record.attackerUuid);
+                }
+                if (!isRealOnlinePlayer(killer)) {
+                    Player fallback = entity.getKiller();
+                    if (isRealOnlinePlayer(fallback)) killer = fallback;
+                }
+
+                if (isRealOnlinePlayer(killer)) {
+                    PlayerData data = getUhcData(killer);
+                    data.kills++;
+                    data.username = killer.getName();
+                    data.lastSeen = System.currentTimeMillis();
+                    sendProfile(buildUhcPayload(killer, data));
+                    saveProfiles();
+                    getLogger().info("UHC BOT: naliczono zabójstwo encji graczowi " + killer.getName() + ".");
+                }
+            }
         }
 
+        if (entity instanceof Player) return;
+        Player killer = entity.getKiller();
         if (killer != null && isModeWorld(killer.getWorld())) getData(killer).mobKills++;
     }
 
@@ -488,12 +531,22 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
 
     private Entity getCausingEntity(Player victim) {
         if (!(victim.getLastDamageCause() instanceof EntityDamageByEntityEvent damage)) return null;
-        Entity damager = damage.getDamager();
+        return unwrapDamager(damage.getDamager());
+    }
+
+    private Entity unwrapDamager(Entity damager) {
         if (damager instanceof Projectile projectile) {
             ProjectileSource shooter = projectile.getShooter();
             if (shooter instanceof Entity shooterEntity) return shooterEntity;
         }
         return damager;
+    }
+
+    private UhcDamageRecord takeRecentUhcDamager(Entity victim) {
+        UhcDamageRecord record = uhcLastDamagers.remove(victim.getUniqueId());
+        if (record == null) return null;
+        // Nie wykorzystuj starego trafienia, jeśli gracz zmarł znacznie później.
+        return System.currentTimeMillis() - record.timestamp <= 30_000L ? record : null;
     }
 
     private Map<String, Object> buildPayload(Player player, PlayerData data) {
@@ -860,6 +913,18 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         String result = value == null ? "" : value.trim();
         while (result.endsWith("/")) result = result.substring(0, result.length() - 1);
         return result;
+    }
+
+    private static final class UhcDamageRecord {
+        private final UUID attackerUuid;
+        private final boolean realPlayerAttacker;
+        private final long timestamp;
+
+        private UhcDamageRecord(UUID attackerUuid, boolean realPlayerAttacker, long timestamp) {
+            this.attackerUuid = attackerUuid;
+            this.realPlayerAttacker = realPlayerAttacker;
+            this.timestamp = timestamp;
+        }
     }
 
     private static final class RecentPlayerEvent {
