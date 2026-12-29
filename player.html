@@ -51,6 +51,23 @@
         <div class="section-title"><span class="title-icon">▥</span><h2>Aktywność — ostatnie 7 dni</h2></div>
         <div id="activity-chart" class="activity-chart" aria-label="Aktywność gracza w ostatnich siedmiu dniach"></div>
       </section>
+      <section class="panel section-panel" id="sword-mode-stats-panel" hidden>
+        <div class="section-title"><span class="title-icon">⚔</span><h2>Statystyki Sword Bot — tryby</h2></div>
+        <div class="sword-mode-table-wrap">
+          <table class="sword-mode-table">
+            <thead>
+              <tr><th scope="col">Tryb</th><th scope="col">Zabite boty</th><th scope="col">Śmierci</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Sword Netherite</th><td id="sword-netherite-kills">0</td><td id="sword-netherite-deaths">0</td></tr>
+              <tr><th scope="row">Sword Diamond</th><td id="sword-diamond-kills">0</td><td id="sword-diamond-deaths">0</td></tr>
+              <tr><th scope="row">Sword Iron</th><td id="sword-iron-kills">0</td><td id="sword-iron-deaths">0</td></tr>
+              <tr><th scope="row">Axe PvP</th><td id="sword-axe-pvp-kills">0</td><td id="sword-axe-pvp-deaths">0</td></tr>
+              <tr><th scope="row">Sumo</th><td id="sword-sumo-kills">0</td><td id="sword-sumo-deaths">0</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
       <section class="panel section-panel" id="world-items-panel">
         <div class="section-title"><span class="title-icon">◈</span><h2>Świat i przedmioty</h2></div>
         <div class="stats-grid four">
@@ -83,6 +100,6 @@
     <a class="brand footer-brand" href="home.html">tornado<span>mc</span></a>
   </div>
   <script src="discord-auth-backend/auth-widget.js?v=20261227-private-minecraft-profile" defer></script>
-  <script src="player.js?v=20261229-sword-bot-2" defer></script>
+  <script src="player.js?v=20261229-sword-mode-stats" defer></script>
 </body>
 </html>
