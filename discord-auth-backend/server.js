@@ -730,7 +730,7 @@ app.get('/api/minecraft/my-profile', ownMinecraftProfileRateLimit, requireUser, 
     if (!row) {
       return res.status(404).json({
         error: mode === 'uhc'
-          ? 'Statystyki UHC BOT pojawią się po pierwszej grze w tym trybie.'
+          ? 'Statystyki Sword Bot pojawią się po pierwszej grze w tym trybie.'
           : 'Statystyki AnarchiaFFA są jeszcze synchronizowane. Wejdź na serwer do trybu AnarchiaFFA i spróbuj ponownie za chwilę.'
       });
     }
