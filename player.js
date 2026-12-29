@@ -128,7 +128,7 @@
       ['Ⅰ','Łowca botów','Pokonaj 10 botów',p.kills>=10],
       ['Ⅱ','Pogromca botów','Pokonaj 50 botów',p.kills>=50],
       ['★','Legenda UHC','Pokonaj 100 botów',p.kills>=100],
-      ['✦','Weteran UHC','Spędź 5 godzin w UHC BOT',p.playtimeSeconds>=18000]
+      ['✦','Weteran Sword Bot','Spędź 5 godzin w Sword Bot',p.playtimeSeconds>=18000]
     ] : [
       ['⚔','Pierwsza krew','Zdobądź pierwsze zabójstwo',p.kills>=1],
       ['Ⅰ','Początkujący wojownik','Zdobądź 10 zabójstw',p.kills>=10],
@@ -168,16 +168,16 @@
     lastRenderedUpdate = number(p.updatedAt);
     renderedMode = p.mode || selectedMode;
     state.classList.remove('error');
-    document.title=p.username+' — Profil TornadoMC — '+(isUhc?'UHC BOT':'AnarchiaFFA');
-    safeText(document.getElementById('mode-name'),isUhc?'UHC BOT':'ANARCHIAFFA');
-    safeText(document.getElementById('player-level-name'),isUhc?'UHC BOT':'ANARCHIAFFA');
+    document.title=p.username+' — Profil TornadoMC — '+(isUhc?'Sword Bot':'AnarchiaFFA');
+    safeText(document.getElementById('mode-name'),isUhc?'Sword Bot':'ANARCHIAFFA');
+    safeText(document.getElementById('player-level-name'),isUhc?'Sword Bot':'ANARCHIAFFA');
     safeText(document.getElementById('player-username'),p.username);
     document.getElementById('player-skin').src='https://mc-heads.net/body/'+encodeURIComponent(p.uuid)+'/180';
     safeText(document.getElementById('first-joined'),'Pierwsze wejście: '+dateTime(p.firstJoined));
     safeText(document.getElementById('last-seen'),'Ostatnia aktywność: '+lastActivity(p.lastSeen));
 
     safeText(document.getElementById('kills-label'),isUhc?'Zabite boty':'Zabójstwa');
-    safeText(document.getElementById('kills-description'),isUhc?'Boty pokonane w UHC BOT':'Gracze pokonani');
+    safeText(document.getElementById('kills-description'),isUhc?'Boty pokonane w Sword Bot':'Gracze pokonani');
     safeText(document.getElementById('deaths-label'),isUhc?'Śmierci od botów':'Śmierci');
     safeText(document.getElementById('deaths-description'),isUhc?'Ile razy pokonał Cię bot':'Łączna liczba śmierci');
     safeText(document.getElementById('kd-description'),isUhc?'Stosunek zabitych botów do śmierci':'Stosunek zabójstw do śmierci');
@@ -194,7 +194,7 @@
     const minutes=totalMinutes%60;
     const playtimeText=days>0?days+'d '+hours+'h '+minutes+'m':hours+'h '+minutes+'m';
     safeText(document.getElementById('playtime'),playtimeText);
-    safeText(document.getElementById('playtime-description'),isUhc?'Łączny czas gry w UHC BOT':'Łączny czas na AnarchiaFFA');
+    safeText(document.getElementById('playtime-description'),isUhc?'Łączny czas gry w Sword Bot':'Łączny czas na AnarchiaFFA');
     safeText(document.getElementById('money'),p.money===null||p.money===undefined?'—':number(p.money).toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2}));
     safeText(document.getElementById('blocks-broken'),formatted(p.blocksBroken));
     safeText(document.getElementById('blocks-placed'),formatted(p.blocksPlaced));
@@ -242,7 +242,7 @@
       modeSwitch.hidden=false;
       if(response.status===404) {
         content.hidden=true;
-        showError(data.error || (mode==='uhc'?'Statystyki UHC BOT pojawią się po pierwszej grze w tym trybie.':'Nie znaleziono statystyk AnarchiaFFA.'));
+        showError(data.error || (mode==='uhc'?'Statystyki Sword Bot pojawią się po pierwszej grze w tym trybie.':'Nie znaleziono statystyk AnarchiaFFA.'));
         return;
       }
       if(!response.ok)throw new Error(data.error||'Nie udało się pobrać statystyk profilu.');
@@ -270,7 +270,7 @@
       button.setAttribute('aria-pressed',String(active));
     });
     content.hidden=true;
-    showError('Ładowanie statystyk '+(mode==='uhc'?'UHC BOT':'AnarchiaFFA')+'…');
+    showError('Ładowanie statystyk '+(mode==='uhc'?'Sword Bot':'AnarchiaFFA')+'…');
     load();
   }
 
