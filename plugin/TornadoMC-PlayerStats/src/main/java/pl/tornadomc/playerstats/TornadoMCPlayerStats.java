@@ -173,22 +173,22 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         long kills = parseUhcCounter(killsText);
         long deaths = parseUhcCounter(deathsText);
 
-        if (playtime < 0L && kills < 0L && deaths < 0L) {
+        if (playtime < 0L || kills < 0L || deaths < 0L) {
             if (!uhcPlaceholderWarningShown) {
                 uhcPlaceholderWarningShown = true;
-                getLogger().warning("Nie udało się odczytać placeholderów UHC. Otrzymano: timeplayed='"
+                getLogger().warning("Nie udało się odczytać wszystkich placeholderów UHC. Otrzymano: timeplayed='"
                         + safePlaceholderText(timeText) + "', botkilled='" + safePlaceholderText(killsText)
                         + "', death='" + safePlaceholderText(deathsText)
                         + "'. Sprawdź /papi parse <nick> %UHC_timeplayed%, %UHC_botkilled%, %UHC_death%.");
             }
-            return;
+        } else {
+            uhcPlaceholderWarningShown = false;
         }
 
         PlayerData data = getUhcData(player);
         if (playtime >= 0L) data.playtimeSeconds = playtime;
         if (kills >= 0L) data.kills = kills;
         if (deaths >= 0L) data.deaths = deaths;
-        uhcPlaceholderWarningShown = false;
     }
 
     private long parseUhcCounter(String value) {
