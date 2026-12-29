@@ -287,25 +287,33 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         Player victim = event.getEntity();
 
         if (isUhcWorld(victim.getWorld())) {
-            if (isBotEntity(victim)) {
-                Entity attacker = getCausingEntity(victim);
+            Entity attacker = getCausingEntity(victim);
+
+            if (isUhcBot(victim)) {
+                // NPC graczy często nie mają metadanych BOT i nie są prawdziwymi
+                // graczami na liście online. Wtedy również traktujemy ich jako boty.
                 Player killer = victim.getKiller();
-                if (killer == null && attacker instanceof Player attackerPlayer) killer = attackerPlayer;
-                if (killer != null && !isBotEntity(killer)) {
+                if (killer == null && attacker instanceof Player attackerPlayer && isRealOnlinePlayer(attackerPlayer)) {
+                    killer = attackerPlayer;
+                }
+
+                if (isRealOnlinePlayer(killer) && !killer.getUniqueId().equals(victim.getUniqueId())) {
                     PlayerData killerData = getUhcData(killer);
                     killerData.kills++;
+                    killerData.username = killer.getName();
                     killerData.lastSeen = System.currentTimeMillis();
                     sendProfile(buildUhcPayload(killer, killerData));
+                    getLogger().fine("UHC BOT: " + killer.getName() + " pokonał NPC gracza.");
                 }
-            } else {
-                Entity attacker = getCausingEntity(victim);
-                if (attacker != null && isBotEntity(attacker)) {
-                    PlayerData victimData = getUhcData(victim);
-                    victimData.deaths++;
-                    victimData.lastSeen = System.currentTimeMillis();
-                    sendProfile(buildUhcPayload(victim, victimData));
-                }
+            } else if (attacker != null && isUhcBot(attacker)) {
+                PlayerData victimData = getUhcData(victim);
+                victimData.deaths++;
+                victimData.username = victim.getName();
+                victimData.lastSeen = System.currentTimeMillis();
+                sendProfile(buildUhcPayload(victim, victimData));
+                getLogger().fine("UHC BOT: bot pokonał gracza " + victim.getName() + ".");
             }
+
             saveProfiles();
         }
 
@@ -341,15 +349,21 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     @EventHandler
     public void onMobDeath(EntityDeathEvent event) {
         LivingEntity entity = event.getEntity();
+        // PlayerDeathEvent jest obsługiwany osobno, aby nie naliczyć zabójstwa dwa razy.
         if (entity instanceof Player) return;
+
         Player killer = entity.getKiller();
-        if (isUhcWorld(entity.getWorld()) && isBotEntity(entity) && killer != null && !isBotEntity(killer)) {
+        // W świecie UHC BOT każda zabita żywa encja niebędąca graczem jest botem
+        // (część pluginów botów nie dodaje własnych metadata ani nazw).
+        if (isUhcWorld(entity.getWorld()) && isRealOnlinePlayer(killer)) {
             PlayerData data = getUhcData(killer);
             data.kills++;
+            data.username = killer.getName();
             data.lastSeen = System.currentTimeMillis();
             sendProfile(buildUhcPayload(killer, data));
             saveProfiles();
         }
+
         if (killer != null && isModeWorld(killer.getWorld())) getData(killer).mobKills++;
     }
 
@@ -434,8 +448,9 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         return data;
     }
 
-    private boolean isBotEntity(Entity entity) {
+    private boolean isUhcBot(Entity entity) {
         if (entity == null) return false;
+
         for (String metadata : Arrays.asList("NPC", "npc", "UHC_BOT", "uhc_bot", "BOT", "bot")) {
             if (entity.hasMetadata(metadata)) return true;
         }
@@ -443,11 +458,32 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
             String normalized = tag.toLowerCase(Locale.ROOT);
             if (normalized.equals("bot") || normalized.equals("npc") || normalized.equals("uhc_bot")) return true;
         }
+
         String name = entity instanceof Player player ? player.getName() : entity.getCustomName();
-        if (name == null) return false;
-        String normalized = name.replaceAll("(?i)§[0-9A-FK-OR]", "").toLowerCase(Locale.ROOT);
-        return normalized.startsWith("bot_") || normalized.startsWith("bot ") ||
-                normalized.contains("[bot]") || normalized.contains("uhc bot");
+        if (name != null) {
+            String normalized = name.replaceAll("(?i)§[0-9A-FK-OR]", "").toLowerCase(Locale.ROOT);
+            if (normalized.startsWith("bot_") || normalized.startsWith("bot ") ||
+                    normalized.equals("bot") || normalized.contains("[bot]") ||
+                    normalized.contains("uhc bot") || normalized.contains("npc")) {
+                return true;
+            }
+        }
+
+        // NPC typu Player nie zawsze ma metadata; odróżniamy go po UUID
+        // nieobecnym na liście prawdziwych graczy online.
+        if (entity instanceof Player player) return !isRealOnlinePlayer(player);
+
+        // W świecie UHC BOT wszystkie żywe encje inne niż gracze są celami-botami.
+        return entity instanceof LivingEntity;
+    }
+
+    private boolean isRealOnlinePlayer(Player player) {
+        if (player == null) return false;
+        UUID uuid = player.getUniqueId();
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            if (online.getUniqueId().equals(uuid)) return true;
+        }
+        return false;
     }
 
     private Entity getCausingEntity(Player victim) {
