@@ -127,7 +127,7 @@
       ['⚔','Pierwszy bot','Pokonaj pierwszego bota',p.kills>=1],
       ['Ⅰ','Łowca botów','Pokonaj 10 botów',p.kills>=10],
       ['Ⅱ','Pogromca botów','Pokonaj 50 botów',p.kills>=50],
-      ['★','Legenda UHC','Pokonaj 100 botów',p.kills>=100],
+      ['★','Legenda Sword Bot','Pokonaj 100 botów',p.kills>=100],
       ['✦','Weteran Sword Bot','Spędź 5 godzin w Sword Bot',p.playtimeSeconds>=18000]
     ] : [
       ['⚔','Pierwsza krew','Zdobądź pierwsze zabójstwo',p.kills>=1],
