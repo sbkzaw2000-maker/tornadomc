@@ -2,22 +2,16 @@ package pl.tornadomc.playerstats;
 
 import org.bukkit.Bukkit;
 import me.clip.placeholderapi.PlaceholderAPI;
-import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
 import org.bukkit.configuration.file.FileConfiguration;
-import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
-import org.bukkit.entity.Projectile;
-import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
-import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -46,6 +40,8 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Synchronizuje statystyki i ekwipunek trybu AnarchiaFFA z TornadoMC. */
@@ -59,7 +55,6 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     private final Map<UUID, Long> playtimeCheckpoints = new ConcurrentHashMap<>();
     private final Map<UUID, Long> uhcPlaytimeCheckpoints = new ConcurrentHashMap<>();
     // Ostatni atakujący w UHC, ponieważ NPC/boty często nie ustawiają Entity#getKiller().
-    private final Map<UUID, UhcDamageRecord> uhcLastDamagers = new ConcurrentHashMap<>();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     private File dataFile;
@@ -71,6 +66,7 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     private long syncSeconds;
     private boolean placeholderApiEnabled;
     private boolean papiExpansionWarningShown;
+    private boolean uhcPlaceholderWarningShown;
 
     @Override
     public void onEnable() {
@@ -105,11 +101,9 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     private void setupPlaceholderApi() {
         placeholderApiEnabled = Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI");
         if (placeholderApiEnabled) {
-            boolean registered = new UhcPlaceholderExpansion(this).register();
-            if (registered) getLogger().info("Zarejestrowano placeholdery: %UHC_timeplayed%, %UHC_botkilled%, %UHC_death%.");
-            else getLogger().warning("Nie udało się zarejestrować expansion PlaceholderAPI UHC.");
+            getLogger().info("UHC: statystyki będą odczytywane z placeholderów %UHC_timeplayed%, %UHC_botkilled% i %UHC_death%.");
         } else {
-            getLogger().warning("Nie wykryto PlaceholderAPI. Placeholdery %UHC_*% nie będą dostępne.");
+            getLogger().warning("Nie wykryto PlaceholderAPI. Odczyt statystyk UHC z placeholderów jest wyłączony.");
         }
     }
 
@@ -166,6 +160,84 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         if (value == null || !value.matches("\\d+")) return -1L;
         try { return Long.parseLong(value); }
         catch (NumberFormatException ignored) { return -1L; }
+    }
+
+    private void syncUhcStatsFromPlaceholders(Player player) {
+        if (!placeholderApiEnabled || player == null) return;
+
+        String timeText = PlaceholderAPI.setPlaceholders(player, "%UHC_timeplayed%");
+        String killsText = PlaceholderAPI.setPlaceholders(player, "%UHC_botkilled%");
+        String deathsText = PlaceholderAPI.setPlaceholders(player, "%UHC_death%");
+
+        long playtime = parseUhcDuration(timeText);
+        long kills = parseUhcCounter(killsText);
+        long deaths = parseUhcCounter(deathsText);
+
+        if (playtime < 0L && kills < 0L && deaths < 0L) {
+            if (!uhcPlaceholderWarningShown) {
+                uhcPlaceholderWarningShown = true;
+                getLogger().warning("Nie udało się odczytać placeholderów UHC. Otrzymano: timeplayed='"
+                        + safePlaceholderText(timeText) + "', botkilled='" + safePlaceholderText(killsText)
+                        + "', death='" + safePlaceholderText(deathsText)
+                        + "'. Sprawdź /papi parse <nick> %UHC_timeplayed%, %UHC_botkilled%, %UHC_death%.");
+            }
+            return;
+        }
+
+        PlayerData data = getUhcData(player);
+        if (playtime >= 0L) data.playtimeSeconds = playtime;
+        if (kills >= 0L) data.kills = kills;
+        if (deaths >= 0L) data.deaths = deaths;
+        uhcPlaceholderWarningShown = false;
+    }
+
+    private long parseUhcCounter(String value) {
+        if (value == null) return -1L;
+        String cleaned = value.replaceAll("(?i)§[0-9A-FK-ORX]", "")
+                .replace(",", "").replace(" ", "").trim();
+        return parsePlaceholderNumber(cleaned);
+    }
+
+    /**
+     * Obsługuje format placeholdera, np. "1d 2h 10m", "35m" lub "2h 10m".
+     * Dopuszcza również samą liczbę sekund, jeśli expansion zwraca czas liczbowo.
+     */
+    private long parseUhcDuration(String value) {
+        if (value == null) return -1L;
+        String normalized = value.replaceAll("(?i)§[0-9A-FK-ORX]", "")
+                .toLowerCase(Locale.ROOT).replaceAll("\\s+", "").trim();
+        if (normalized.isEmpty() || normalized.contains("%")) return -1L;
+        if (normalized.matches("\\d+")) return parsePlaceholderNumber(normalized);
+
+        Matcher matcher = Pattern.compile("(\\d+)([dhms])").matcher(normalized);
+        StringBuilder matched = new StringBuilder();
+        long seconds = 0L;
+        boolean found = false;
+        try {
+            while (matcher.find()) {
+                if (matcher.start() != matched.length()) return -1L;
+                long amount = Long.parseLong(matcher.group(1));
+                long multiplier = switch (matcher.group(2)) {
+                    case "d" -> 86400L;
+                    case "h" -> 3600L;
+                    case "m" -> 60L;
+                    case "s" -> 1L;
+                    default -> 0L;
+                };
+                seconds = Math.addExact(seconds, Math.multiplyExact(amount, multiplier));
+                matched.append(matcher.group());
+                found = true;
+            }
+        } catch (ArithmeticException | NumberFormatException ignored) {
+            return -1L;
+        }
+        return found && matched.toString().equals(normalized) ? seconds : -1L;
+    }
+
+    private String safePlaceholderText(String value) {
+        if (value == null) return "null";
+        String cleaned = value.replaceAll("[\\r\\n]", " ").trim();
+        return cleaned.length() <= 80 ? cleaned : cleaned.substring(0, 80);
     }
 
     private void loadSettings() {
@@ -235,6 +307,7 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
             data.username = player.getName();
             data.lastSeen = now;
             updateUhcPlaytime(player);
+            syncUhcStatsFromPlaceholders(player);
             saveProfiles();
             sendProfile(buildUhcPayload(player, data));
         } else updateUhcPlaytime(player);
@@ -258,6 +331,7 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
             if (data.firstJoined <= 0L) data.firstJoined = now;
             data.username = player.getName();
             data.lastSeen = now;
+            syncUhcStatsFromPlaceholders(player);
             sendProfile(buildUhcPayload(player, data));
         }
         saveProfiles();
@@ -278,6 +352,7 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         if (isUhcWorld(player.getWorld())) {
             PlayerData data = getUhcData(player);
             data.lastSeen = now;
+            syncUhcStatsFromPlaceholders(player);
             saveProfiles();
             sendProfile(buildUhcPayload(player, data));
         }
@@ -288,48 +363,6 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     @EventHandler
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player victim = event.getEntity();
-
-        if (isUhcWorld(victim.getWorld())) {
-            UhcDamageRecord record = takeRecentUhcDamager(victim);
-            Entity attacker = getCausingEntity(victim);
-
-            if (isUhcBot(victim)) {
-                Player killer = null;
-                if (record != null && record.realPlayerAttacker) {
-                    killer = Bukkit.getPlayer(record.attackerUuid);
-                }
-                if (killer == null) {
-                    Player fallback = victim.getKiller();
-                    if (isRealOnlinePlayer(fallback)) killer = fallback;
-                    else if (attacker instanceof Player attackerPlayer && isRealOnlinePlayer(attackerPlayer)) killer = attackerPlayer;
-                }
-
-                if (isRealOnlinePlayer(killer) && !killer.getUniqueId().equals(victim.getUniqueId())) {
-                    PlayerData killerData = getUhcData(killer);
-                    killerData.kills++;
-                    killerData.username = killer.getName();
-                    killerData.lastSeen = System.currentTimeMillis();
-                    sendProfile(buildUhcPayload(killer, killerData));
-                    getLogger().info("UHC BOT: naliczono zabójstwo graczowi " + killer.getName() + ".");
-                } else {
-                    getLogger().fine("UHC BOT: zgon NPC gracza, ale nie odnaleziono atakującego gracza.");
-                }
-            } else {
-                boolean botKilledPlayer = record != null
-                        ? !record.realPlayerAttacker
-                        : attacker != null && isUhcBot(attacker);
-                if (botKilledPlayer) {
-                    PlayerData victimData = getUhcData(victim);
-                    victimData.deaths++;
-                    victimData.username = victim.getName();
-                    victimData.lastSeen = System.currentTimeMillis();
-                    sendProfile(buildUhcPayload(victim, victimData));
-                    getLogger().info("UHC BOT: naliczono śmierć graczowi " + victim.getName() + ".");
-                }
-            }
-
-            saveProfiles();
-        }
 
         if (!isModeWorld(victim.getWorld())) return;
         PlayerData victimData = getData(victim);
@@ -360,51 +393,9 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         if (isModeWorld(event.getPlayer().getWorld())) getData(event.getPlayer()).blocksPlaced++;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onUhcEntityDamage(EntityDamageByEntityEvent event) {
-        Entity victim = event.getEntity();
-        if (!isUhcWorld(victim.getWorld())) return;
-
-        Entity attacker = unwrapDamager(event.getDamager());
-        if (attacker == null) return;
-
-        boolean realPlayer = attacker instanceof Player player && isRealOnlinePlayer(player);
-        // Zapamiętujemy także NPC i encje sterowane przez boty — ich API zwykle
-        // nie uzupełnia getKiller(), choć normalne zdarzenie obrażeń jest wywołane.
-        uhcLastDamagers.put(victim.getUniqueId(),
-                new UhcDamageRecord(attacker.getUniqueId(), realPlayer, System.currentTimeMillis()));
-    }
-
     @EventHandler
     public void onMobDeath(EntityDeathEvent event) {
         LivingEntity entity = event.getEntity();
-
-        if (isUhcWorld(entity.getWorld())) {
-            // PlayerDeathEvent dziedziczy po EntityDeathEvent i ma osobny handler.
-            // Tutaj obsługujemy moby/encje NPC niebędące prawdziwymi graczami.
-            if (!(entity instanceof Player)) {
-                UhcDamageRecord record = takeRecentUhcDamager(entity);
-                Player killer = null;
-                if (record != null && record.realPlayerAttacker) {
-                    killer = Bukkit.getPlayer(record.attackerUuid);
-                }
-                if (!isRealOnlinePlayer(killer)) {
-                    Player fallback = entity.getKiller();
-                    if (isRealOnlinePlayer(fallback)) killer = fallback;
-                }
-
-                if (isRealOnlinePlayer(killer)) {
-                    PlayerData data = getUhcData(killer);
-                    data.kills++;
-                    data.username = killer.getName();
-                    data.lastSeen = System.currentTimeMillis();
-                    sendProfile(buildUhcPayload(killer, data));
-                    saveProfiles();
-                    getLogger().info("UHC BOT: naliczono zabójstwo encji graczowi " + killer.getName() + ".");
-                }
-            }
-        }
-
         if (entity instanceof Player) return;
         Player killer = entity.getKiller();
         if (killer != null && isModeWorld(killer.getWorld())) getData(killer).mobKills++;
@@ -424,6 +415,7 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
 
             if (isUhcWorld(player.getWorld())) {
                 updateUhcPlaytime(player);
+                syncUhcStatsFromPlaceholders(player);
                 PlayerData data = getUhcData(player);
                 data.username = player.getName();
                 data.lastSeen = System.currentTimeMillis();
@@ -458,7 +450,6 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
             long elapsed = Math.max(0L, Math.min(600L, (now - previous) / 1000L));
             if (elapsed > 0L) {
                 PlayerData data = getUhcData(player);
-                data.playtimeSeconds += elapsed;
                 data.activitySeconds.merge(LocalDate.now().toString(), elapsed, Long::sum);
                 pruneActivity(data);
             }
@@ -489,64 +480,6 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         data.username = player.getName();
         if (data.firstJoined <= 0L) data.firstJoined = System.currentTimeMillis();
         return data;
-    }
-
-    private boolean isUhcBot(Entity entity) {
-        if (entity == null) return false;
-
-        for (String metadata : Arrays.asList("NPC", "npc", "UHC_BOT", "uhc_bot", "BOT", "bot")) {
-            if (entity.hasMetadata(metadata)) return true;
-        }
-        for (String tag : entity.getScoreboardTags()) {
-            String normalized = tag.toLowerCase(Locale.ROOT);
-            if (normalized.equals("bot") || normalized.equals("npc") || normalized.equals("uhc_bot")) return true;
-        }
-
-        String name = entity instanceof Player player ? player.getName() : entity.getCustomName();
-        if (name != null) {
-            String normalized = name.replaceAll("(?i)§[0-9A-FK-OR]", "").toLowerCase(Locale.ROOT);
-            if (normalized.startsWith("bot_") || normalized.startsWith("bot ") ||
-                    normalized.equals("bot") || normalized.contains("[bot]") ||
-                    normalized.contains("uhc bot") || normalized.contains("npc")) {
-                return true;
-            }
-        }
-
-        // NPC typu Player nie zawsze ma metadata; odróżniamy go po UUID
-        // nieobecnym na liście prawdziwych graczy online.
-        if (entity instanceof Player player) return !isRealOnlinePlayer(player);
-
-        // W świecie UHC BOT wszystkie żywe encje inne niż gracze są celami-botami.
-        return entity instanceof LivingEntity;
-    }
-
-    private boolean isRealOnlinePlayer(Player player) {
-        if (player == null) return false;
-        UUID uuid = player.getUniqueId();
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            if (online.getUniqueId().equals(uuid)) return true;
-        }
-        return false;
-    }
-
-    private Entity getCausingEntity(Player victim) {
-        if (!(victim.getLastDamageCause() instanceof EntityDamageByEntityEvent damage)) return null;
-        return unwrapDamager(damage.getDamager());
-    }
-
-    private Entity unwrapDamager(Entity damager) {
-        if (damager instanceof Projectile projectile) {
-            ProjectileSource shooter = projectile.getShooter();
-            if (shooter instanceof Entity shooterEntity) return shooterEntity;
-        }
-        return damager;
-    }
-
-    private UhcDamageRecord takeRecentUhcDamager(Entity victim) {
-        UhcDamageRecord record = uhcLastDamagers.remove(victim.getUniqueId());
-        if (record == null) return null;
-        // Nie wykorzystuj starego trafienia, jeśli gracz zmarł znacznie później.
-        return System.currentTimeMillis() - record.timestamp <= 30_000L ? record : null;
     }
 
     private Map<String, Object> buildPayload(Player player, PlayerData data) {
@@ -881,50 +814,10 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         return text.toString();
     }
 
-    private static final class UhcPlaceholderExpansion extends PlaceholderExpansion {
-        private final TornadoMCPlayerStats plugin;
-        private UhcPlaceholderExpansion(TornadoMCPlayerStats plugin) { this.plugin = plugin; }
-        @Override public String getIdentifier() { return "UHC"; }
-        @Override public String getAuthor() { return "TornadoMC"; }
-        @Override public String getVersion() { return plugin.getDescription().getVersion(); }
-        @Override public boolean persist() { return true; }
-
-        @Override
-        public String onRequest(OfflinePlayer player, String params) {
-            if (player == null || player.getUniqueId() == null) return "0";
-            PlayerData data = plugin.uhcProfiles.get(player.getUniqueId());
-            if (data == null) {
-                return switch (params.toLowerCase(Locale.ROOT)) {
-                    case "timeplayed" -> "0h 0m";
-                    case "botkilled", "death" -> "0";
-                    default -> null;
-                };
-            }
-            return switch (params.toLowerCase(Locale.ROOT)) {
-                case "timeplayed" -> formatDuration(data.playtimeSeconds);
-                case "botkilled" -> String.valueOf(data.kills);
-                case "death" -> String.valueOf(data.deaths);
-                default -> null;
-            };
-        }
-    }
-
     private String trimTrailingSlash(String value) {
         String result = value == null ? "" : value.trim();
         while (result.endsWith("/")) result = result.substring(0, result.length() - 1);
         return result;
-    }
-
-    private static final class UhcDamageRecord {
-        private final UUID attackerUuid;
-        private final boolean realPlayerAttacker;
-        private final long timestamp;
-
-        private UhcDamageRecord(UUID attackerUuid, boolean realPlayerAttacker, long timestamp) {
-            this.attackerUuid = attackerUuid;
-            this.realPlayerAttacker = realPlayerAttacker;
-            this.timestamp = timestamp;
-        }
     }
 
     private static final class RecentPlayerEvent {
