@@ -204,7 +204,10 @@
     document.getElementById('best-streak-box').hidden=isUhc;
     document.getElementById('current-streak-box').hidden=isUhc;
     document.getElementById('money-box').hidden=isUhc;
-    document.getElementById('world-items-panel').hidden=isUhc;
+    const worldItemsPanel = document.getElementById('world-items-panel');
+    worldItemsPanel.hidden = isUhc;
+    worldItemsPanel.style.display = isUhc ? 'none' : '';
+    worldItemsPanel.setAttribute('aria-hidden', String(isUhc));
     document.getElementById('recent-victims-panel').hidden=isUhc;
     document.getElementById('recent-killers-panel').hidden=isUhc;
 
