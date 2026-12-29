@@ -48,6 +48,18 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
     private static final String MODE_ID = "anarchiaffa";
     private static final long DEFAULT_SYNC_SECONDS = 10L;
+    private static final String[][] UHC_MODE_PLACEHOLDERS = {
+            {"netheriteKills", "%UHC_netherite_kills%"},
+            {"netheriteDeaths", "%UHC_netherite_deaths%"},
+            {"diamondKills", "%UHC_diamond_kills%"},
+            {"diamondDeaths", "%UHC_diamond_deaths%"},
+            {"ironKills", "%UHC_iron_kills%"},
+            {"ironDeaths", "%UHC_iron_deaths%"},
+            {"axePvpKills", "%UHC_axe_pvp_kills%"},
+            {"axePvpDeaths", "%UHC_axe_pvp_deaths%"},
+            {"sumoKills", "%UHC_sumo_kills%"},
+            {"sumoDeaths", "%UHC_sumo_deaths%"}
+    };
 
     // Each mode is saved independently for the same Minecraft UUID.
     private final Map<UUID, PlayerData> profiles = new ConcurrentHashMap<>();
@@ -189,6 +201,12 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         if (playtime >= 0L) data.playtimeSeconds = playtime;
         if (kills >= 0L) data.kills = kills;
         if (deaths >= 0L) data.deaths = deaths;
+
+        // Dodatkowe statystyki per tryb Sword Bot pochodzą bezpośrednio z PAPI.
+        for (String[] mapping : UHC_MODE_PLACEHOLDERS) {
+            long count = parseUhcCounter(PlaceholderAPI.setPlaceholders(player, mapping[1]));
+            if (count >= 0L) data.gameModeStats.put(mapping[0], count);
+        }
     }
 
     private long parseUhcCounter(String value) {
@@ -524,6 +542,11 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         payload.put("dailyActivity", activityList(data));
         payload.put("recentVictims", recentEventsList(data.recentVictims));
         payload.put("recentKillers", recentEventsList(data.recentKillers));
+        Map<String, Object> gameModeStats = new LinkedHashMap<>();
+        for (String[] mapping : UHC_MODE_PLACEHOLDERS) {
+            gameModeStats.put(mapping[0], data.gameModeStats.getOrDefault(mapping[0], 0L));
+        }
+        payload.put("gameModeStats", gameModeStats);
         return payload;
     }
 
@@ -751,6 +774,9 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         data.blocksPlaced = parseLong(properties, prefix + "blocksPlaced");
         data.mobKills = parseLong(properties, prefix + "mobKills");
         data.playtimeSeconds = parseLong(properties, prefix + "playtimeSeconds");
+        for (String[] mapping : UHC_MODE_PLACEHOLDERS) {
+            data.gameModeStats.put(mapping[0], parseLong(properties, prefix + "gameModeStats." + mapping[0]));
+        }
         data.firstJoined = parseLong(properties, prefix + "firstJoined");
         data.lastSeen = parseLong(properties, prefix + "lastSeen");
         for (String property : properties.stringPropertyNames()) {
@@ -795,6 +821,10 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         properties.setProperty(prefix + "blocksPlaced", String.valueOf(data.blocksPlaced));
         properties.setProperty(prefix + "mobKills", String.valueOf(data.mobKills));
         properties.setProperty(prefix + "playtimeSeconds", String.valueOf(data.playtimeSeconds));
+        for (String[] mapping : UHC_MODE_PLACEHOLDERS) {
+            properties.setProperty(prefix + "gameModeStats." + mapping[0],
+                    String.valueOf(data.gameModeStats.getOrDefault(mapping[0], 0L)));
+        }
         properties.setProperty(prefix + "firstJoined", String.valueOf(data.firstJoined));
         properties.setProperty(prefix + "lastSeen", String.valueOf(data.lastSeen));
         data.activitySeconds.forEach((day, seconds) -> properties.setProperty(prefix + "activity." + day, String.valueOf(seconds)));
@@ -835,6 +865,7 @@ public final class TornadoMCPlayerStats extends JavaPlugin implements Listener {
         private long kills, deaths, currentStreak, bestStreak;
         private long blocksBroken, blocksPlaced, mobKills, playtimeSeconds;
         private long firstJoined, lastSeen;
+        private final Map<String, Long> gameModeStats = new LinkedHashMap<>();
         private final Map<String, Long> activitySeconds = new TreeMap<>();
         private final List<RecentPlayerEvent> recentVictims = new ArrayList<>();
         private final List<RecentPlayerEvent> recentKillers = new ArrayList<>();
