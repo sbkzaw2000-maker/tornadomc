@@ -1,0 +1,41 @@
+# TornadoMC — prywatne wątki Discord dla ticketów
+
+Integracja jest obsługiwana przez klienta Discord uruchamianego razem z API w `discord-auth-backend/server.js`. Nie wymaga drugiego procesu bota ani zmian w bocie Pterodactyl.
+
+## 1. Utwórz osobny kanał
+
+Utwórz na serwerze Discord kanał tekstowy, np. `#ticket-rozmowy`. Nie używaj kanału powiadomień o nowych ticketach (`1521830389641908326`).
+
+Kanał nadrzędny powinien być widoczny dla członków serwera, ale nie powinien zawierać wiadomości z danymi zgłoszeń. Treść rozmów jest wysyłana wyłącznie do prywatnych wątków.
+
+Zalecane uprawnienia kanału:
+
+- `@everyone`: Wyświetlanie kanału — TAK; Czytanie historii — TAK; Wysyłanie wiadomości — NIE; Tworzenie wątków prywatnych — NIE; Wysyłanie wiadomości w wątkach — TAK.
+- Rola obsługi ticketów (`TICKET_STAFF_ROLE_ID`): Wyświetlanie kanału, Zarządzanie wątkami i Wysyłanie wiadomości w wątkach — TAK.
+- Rola administratorów (`ADMIN_ROLE_ID`): Wyświetlanie kanału, Zarządzanie wątkami i Wysyłanie wiadomości w wątkach — TAK.
+- Bot TornadoMC: Wyświetlanie kanału, Tworzenie wątków prywatnych, Zarządzanie wątkami i Wysyłanie wiadomości w wątkach — TAK.
+
+Prywatny wątek widzi jego zaproszony właściciel oraz osoby z uprawnieniem Zarządzanie wątkami. Nie publikuj treści ticketów w samym kanale nadrzędnym.
+
+## 2. Ustaw zmienną na Renderze
+
+W usłudze backendu TornadoMC dodaj:
+
+```env
+TICKET_CHAT_CHANNEL_ID=ID_KANAŁU_TICKET_ROZMOWY
+```
+
+Wstaw identyfikator nowego kanału tekstowego (Włącz tryb deweloperski Discord → kliknij kanał prawym przyciskiem → Kopiuj identyfikator).
+
+Pozostałe wymagane zmienne pozostają bez zmian, w szczególności `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, `ADMIN_ROLE_ID` i `TICKET_STAFF_ROLE_ID`.
+
+## 3. Działanie
+
+- Gdy właściciel ticketu jest członkiem serwera Discord TornadoMC, na stronie przy jego zgłoszeniu pojawia się przycisk „Zobacz w Discord”.
+- Dla ticketu powstaje jeden prywatny wątek `ticket-ID-temat`, a gracz zostaje do niego dodany.
+- Historia istniejąca na stronie jest kopiowana do wątku przy jego pierwszym utworzeniu.
+- Wiadomości gracza i członków obsługi z odpowiednimi rolami są zapisywane w bazie ticketów i pojawiają się w rozmowie na stronie.
+- Odpowiedzi napisane na stronie są wysyłane do tego samego wątku.
+- Wątek jest odarchiwizowywany przy kolejnym wejściu lub wysłaniu wiadomości.
+
+Interfejs strony odświeża rozmowę automatycznie. Tekst wiadomości jest dzielony na części zgodne z limitem Discorda, aby dłuższe odpowiedzi nie były obcinane.
