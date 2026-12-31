@@ -1542,7 +1542,7 @@ app.get(
       }
 
       if (flowType === 'link' || flowType === 'rejoin') {
-        if (!String(tokenData.scope || '').split(/\\s+/).includes('guilds.join')) {
+        if (!String(tokenData.scope || '').split(/\s+/).includes('guilds.join')) {
           console.warn('[Discord OAuth] Missing guilds.join scope in granted token.');
           return redirectToFrontend(res, 'guild-join-failed');
         }
