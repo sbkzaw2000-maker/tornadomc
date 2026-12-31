@@ -1579,7 +1579,9 @@ app.get(
             ? '[Discord OAuth] Użytkownik został dodany na serwer Discord.'
             : '[Discord OAuth] Użytkownik był już na serwerze Discord.'
         );
+      }
 
+      if (flowType === 'link' || flowType === 'rejoin') {
         const ticket = await createDiscordOAuthTicket({
           sessionHash: stateRow.session_hash,
           userId: stateRow.user_id,
