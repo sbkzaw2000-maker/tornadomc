@@ -561,7 +561,7 @@ function attachWebsiteAdminRoutes(app, options) {
     bot.__tornadomcTicketButtonBridge = true;
     bot.on(Events.InteractionCreate, async interaction => {
       if (!interaction.isButton?.() || !interaction.inGuild?.() || interaction.guildId !== String(guildId)) return;
-      const match = /^tmc-ticket-(close|call):(\\d{1,18})$/.exec(String(interaction.customId || ''));
+      const match = /^tmc-ticket-(close|call):(\d{1,18})$/.exec(String(interaction.customId || ''));
       if (!match || !interaction.channel?.isThread?.()) return;
 
       const action = match[1];
@@ -594,7 +594,7 @@ function attachWebsiteAdminRoutes(app, options) {
           if (!isAdmin) {
             return interaction.reply({ content: 'Przycisk „WEZWIJ GRACZA” jest dostępny wyłącznie dla administracji.', ephemeral: true });
           }
-          if (!/^\\d{17,20}$/.test(String(ticket.discord_id || ''))) {
+          if (!/^\d{17,20}$/.test(String(ticket.discord_id || ''))) {
             return interaction.reply({ content: 'Autor ticketa nie ma połączonego konta Discord.', ephemeral: true });
           }
           await interaction.reply({ content: 'Wysłano wezwanie do autora ticketa.', ephemeral: true });
