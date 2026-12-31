@@ -3,7 +3,7 @@
 
   const apiBase = String(window.TORNADOMC_AUTH_API || '').replace(/\/$/, '');
   const $ = (selector) => document.querySelector(selector);
-  const state = { csrfToken: '', selectedTicketId: '', loggedIn: false };
+  const state = { csrfToken: '', selectedTicketId: '', loggedIn: false, renderedMessagesTicketId: '', renderedMessageIds: new Set(), openTicketLoading: false };
 
   async function api(path, options) {
     if (!apiBase) throw new Error('Brakuje adresu API TornadoMC.');
@@ -164,27 +164,44 @@
   }
 
   async function openTicket(ticketId) {
+    // Nie uruchamiaj równoległych odświeżeń, które mogłyby dublować wiadomości.
+    if (state.openTicketLoading) return;
+    state.openTicketLoading = true;
     try {
       const data = await api(`/api/tickets/${encodeURIComponent(ticketId)}`);
       const ticket = data.ticket;
-      state.selectedTicketId = ticket.id;
-      await loadTickets();
+      const ticketKey = String(ticket.id);
+      const switchingTicket = state.renderedMessagesTicketId !== ticketKey;
+      state.selectedTicketId = ticketKey;
       $('#my-ticket-conversation').hidden = false;
       $('#my-ticket-title').textContent = `#${ticket.id} · ${ticket.subject}`;
       $('#my-ticket-meta').textContent = ticket.status === 'closed' ? 'Ticket zamknięty' : ticket.needsAdminReply ? 'Oczekuje na odpowiedź obsługi' : 'Odpowiedź od obsługi';
       $('#my-ticket-close').hidden = ticket.status === 'closed';
-      $('#my-ticket-discord').hidden = true;
-      $('#my-ticket-discord').textContent = '💬 Zobacz w Discord';
-      try {
-        const discordAccess = await api('/api/tickets/' + encodeURIComponent(ticket.id) + '/discord');
-        $('#my-ticket-discord').hidden = !discordAccess.available;
-        if (discordAccess.reason) $('#my-ticket-discord').title = discordAccess.reason;
-      } catch (_) { $('#my-ticket-discord').hidden = true; }
+
+      // Sprawdzaj dostęp Discord tylko przy zmianie wybranego ticketa.
+      if (switchingTicket) {
+        $('#my-ticket-discord').hidden = true;
+        $('#my-ticket-discord').textContent = '💬 Zobacz w Discord';
+        try {
+          const discordAccess = await api('/api/tickets/' + encodeURIComponent(ticket.id) + '/discord');
+          $('#my-ticket-discord').hidden = !discordAccess.available;
+          if (discordAccess.reason) $('#my-ticket-discord').title = discordAccess.reason;
+        } catch (_) { $('#my-ticket-discord').hidden = true; }
+      }
 
       const messages = $('#my-ticket-messages');
-      clearAttachmentUrls();
-      messages.replaceChildren();
+      if (switchingTicket) {
+        clearAttachmentUrls();
+        messages.replaceChildren();
+        state.renderedMessagesTicketId = ticketKey;
+        state.renderedMessageIds.clear();
+      }
+      const wasAtBottom = messages.scrollHeight - messages.clientHeight - messages.scrollTop < 80;
+      let addedMessages = 0;
       for (const item of data.messages || []) {
+        const messageKey = String(item.id);
+        if (state.renderedMessageIds.has(messageKey)) continue;
+
         const bubble = document.createElement('div');
         bubble.className = `message ${item.senderType === 'admin' ? 'admin' : 'user'}`;
         const meta = document.createElement('div');
@@ -198,11 +215,21 @@
         meta.append(sender, date);
         bubble.append(meta, body);
         messages.appendChild(bubble);
+
+        // Zapisz ID przed pobieraniem plików, by kolejne odświeżenie nie dodało duplikatu.
+        state.renderedMessageIds.add(messageKey);
+        addedMessages += 1;
         await renderAttachments(bubble, item.attachments, ticket.id, '/api/tickets/');
       }
-      messages.scrollTop = messages.scrollHeight;
+
+      if (switchingTicket || addedMessages > 0) await loadTickets();
+      if ((switchingTicket || addedMessages > 0) && wasAtBottom) {
+        messages.scrollTop = messages.scrollHeight;
+      }
     } catch (error) {
       showStatus('#ticket-create-status', error.message, 'error');
+    } finally {
+      state.openTicketLoading = false;
     }
   }
 
@@ -299,7 +326,11 @@
     }
   });
 
-  setInterval(() => { if (state.loggedIn && state.selectedTicketId && !document.hidden) openTicket(state.selectedTicketId); }, 7000);
+  setInterval(() => {
+    if (state.loggedIn && state.selectedTicketId && !document.hidden && !state.openTicketLoading) {
+      openTicket(state.selectedTicketId);
+    }
+  }, 7000);
 
   $('#ticket-check-session').addEventListener('click', checkSession);
   $('#ticket-create-form').addEventListener('submit', createTicket);
