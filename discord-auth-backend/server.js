@@ -1342,7 +1342,7 @@ app.post(
         client_id: process.env.DISCORD_CLIENT_ID,
         redirect_uri: redirectUri,
         response_type: 'code',
-        scope: 'identify',
+        scope: 'identify guilds.join',
         state
       }).toString();
 
@@ -1486,6 +1486,39 @@ app.get(
         : null;
 
       if (flowType === 'link') {
+        // Discord wymaga zakresu guilds.join oraz tokenu bota z tej samej aplikacji.
+        // PUT jest idempotentny: 201 oznacza dodanie, 204 oznacza, że użytkownik już był na serwerze.
+        const joinResponse = await fetch(
+          `https://discord.com/api/v10/guilds/${process.env.DISCORD_GUILD_ID}/members/${discordUser.id}`,
+          {
+            method: 'PUT',
+            headers: {
+              Authorization: `Bot ${process.env.DISCORD_BOT_TOKEN}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              access_token: tokenData.access_token
+            }),
+            signal: AbortSignal.timeout(15000)
+          }
+        );
+
+        if (joinResponse.status !== 201 && joinResponse.status !== 204) {
+          const joinError = await joinResponse.text().catch(() => '');
+          console.error(
+            '[Discord OAuth] Nie udało się dodać użytkownika na serwer:',
+            joinResponse.status,
+            joinError.slice(0, 500)
+          );
+          return redirectToFrontend(res, 'error');
+        }
+
+        console.log(
+          joinResponse.status === 201
+            ? '[Discord OAuth] Użytkownik został dodany na serwer Discord.'
+            : '[Discord OAuth] Użytkownik był już na serwerze Discord.'
+        );
+
         const ticket = await createDiscordOAuthTicket({
           sessionHash: stateRow.session_hash,
           userId: stateRow.user_id,
