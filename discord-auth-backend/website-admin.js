@@ -602,19 +602,39 @@ function attachWebsiteAdminRoutes(app, options) {
         const isStaff = isAdmin || isTicketStaff;
 
         if (action === 'call') {
-          // Wezwanie gracza jest dostępne wyłącznie dla roli administratora.
+          // Wezwanie gracza jest dostępne wyłącznie dla administratora i trafia tylko na DM.
           if (!isAdmin) {
             return interaction.reply({ content: 'Przycisk „WEZWIJ GRACZA” jest dostępny wyłącznie dla administracji.', ephemeral: true });
           }
           if (!/^\d{17,20}$/.test(String(ticket.discord_id || ''))) {
             return interaction.reply({ content: 'Autor ticketa nie ma połączonego konta Discord.', ephemeral: true });
           }
-          await interaction.reply({ content: 'Wysłano wezwanie do autora ticketa.', ephemeral: true });
-          await interaction.channel.send({
-            content: '<@' + ticket.discord_id + '> **Obsługa TornadoMC prosi o powrót do ticketa.**',
-            allowedMentions: { users: [String(ticket.discord_id)] }
-          });
-          return;
+
+          const threadUrl = 'https://discord.com/channels/' + guildId + '/' + interaction.channel.id;
+          try {
+            const recipient = await bot.users.fetch(String(ticket.discord_id));
+            const dmEmbed = new EmbedBuilder()
+              .setColor(0x54d5ff)
+              .setTitle('🔔 Administracja prosi o powrót do ticketa #' + ticketId)
+              .setURL(threadUrl)
+              .setDescription('Obsługa TornadoMC czeka na Twoją odpowiedź. Kliknij tytuł lub link, aby wrócić do prywatnego wątku.')
+              .addFields({ name: 'Temat zgłoszenia', value: String(ticket.subject || 'Ticket #' + ticketId).slice(0, 200) })
+              .setFooter({ text: 'TornadoMC • System Ticketów' })
+              .setTimestamp(new Date());
+
+            await recipient.send({
+              content: 'Administracja TornadoMC prosi o powrót do Twojego ticketa: ' + threadUrl,
+              embeds: [dmEmbed],
+              allowedMentions: { parse: [] }
+            });
+            return interaction.reply({ content: 'Wysłano prywatne DM do autora ticketa.', ephemeral: true });
+          } catch (dmError) {
+            console.warn('[TornadoMC] Nie udało się wysłać wezwania DM dla ticketa #' + ticketId + ':', dmError.message);
+            return interaction.reply({
+              content: 'Nie udało się wysłać DM. Gracz mógł zablokować wiadomości prywatne od serwera.',
+              ephemeral: true
+            });
+          }
         }
 
         if (!isOwner && !isStaff) {
