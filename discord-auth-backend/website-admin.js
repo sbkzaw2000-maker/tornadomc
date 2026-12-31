@@ -527,16 +527,24 @@ function attachWebsiteAdminRoutes(app, options) {
         const isStaff = member.roles.cache.has(String(adminRoleId)) || member.roles.cache.has(String(ticketStaffRoleId));
         if (!isOwner && !isStaff) return;
 
-        const senderType = isStaff && !isOwner ? 'admin' : 'user';
+        // Właściciel zgłoszenia ma zawsze etykietę „TY”, nawet jeśli ma też rolę ADMIN.
+        const senderType = isOwner ? 'user' : 'admin';
         const displayName = String(message.member?.displayName || message.author.globalName || message.author.username || 'Discord').slice(0, 80);
         const text = String(message.content || '').trim().slice(0, 5000);
         const attachmentUrls = Array.from(message.attachments.values()).map(item => item.url).filter(Boolean);
         if (!text && !attachmentUrls.length) return;
         const body = text || 'Załączniki z Discorda: ' + attachmentUrls.join(' ');
         const now = Date.now();
+        const senderAccount = await pool.query(
+          'SELECT id FROM users WHERE discord_id = $1 LIMIT 1',
+          [message.author.id]
+        );
+        const senderAccountId = isOwner
+          ? mapped.rows[0].user_id
+          : (senderAccount.rows[0]?.id || null);
         await pool.query(
           'INSERT INTO ticket_messages (ticket_id, sender_type, sender_user_id, sender_email, message, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
-          [mapped.rows[0].ticket_id, senderType, isOwner ? mapped.rows[0].user_id : null, 'Discord: ' + displayName, body, now]
+          [mapped.rows[0].ticket_id, senderType, senderAccountId, 'Discord: ' + displayName, body, now]
         );
         await pool.query(
           'UPDATE tickets SET status = \'open\', needs_admin_reply = $1, updated_at = $2 WHERE id = $3',
@@ -544,6 +552,95 @@ function attachWebsiteAdminRoutes(app, options) {
         );
       } catch (error) {
         console.error('[TornadoMC] Nie udało się zsynchronizować wiadomości z Discorda:', error.message);
+      }
+    });
+  }
+
+  // Przyciski w nagłówku prywatnego wątku: zamknięcie i wezwanie autora.
+  if (bot && !bot.__tornadomcTicketButtonBridge) {
+    bot.__tornadomcTicketButtonBridge = true;
+    bot.on(Events.InteractionCreate, async interaction => {
+      if (!interaction.isButton?.() || !interaction.inGuild?.() || interaction.guildId !== String(guildId)) return;
+      const match = /^tmc-ticket-(close|call):(\\d{1,18})$/.exec(String(interaction.customId || ''));
+      if (!match || !interaction.channel?.isThread?.()) return;
+
+      const action = match[1];
+      const ticketId = match[2];
+      try {
+        const mapped = await pool.query(
+          `SELECT b.ticket_id, t.user_id, t.subject, t.created_at, u.discord_id
+           FROM ticket_discord_threads b
+           JOIN tickets t ON t.id = b.ticket_id
+           JOIN users u ON u.id = t.user_id
+           WHERE b.ticket_id = $1 AND b.thread_id = $2`,
+          [ticketId, interaction.channel.id]
+        );
+        if (!mapped.rowCount) {
+          return interaction.reply({ content: 'Ten przycisk nie jest przypisany do aktywnego ticketa.', ephemeral: true });
+        }
+
+        const ticket = mapped.rows[0];
+        const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+        if (!member) {
+          return interaction.reply({ content: 'Nie udało się potwierdzić Twojego członkostwa na serwerze.', ephemeral: true });
+        }
+        const isOwner = String(ticket.discord_id || '') === String(interaction.user.id);
+        const isAdmin = member.roles.cache.has(String(adminRoleId));
+        const isTicketStaff = member.roles.cache.has(String(ticketStaffRoleId));
+        const isStaff = isAdmin || isTicketStaff;
+
+        if (action === 'call') {
+          // Wezwanie gracza jest dostępne wyłącznie dla roli administratora.
+          if (!isAdmin) {
+            return interaction.reply({ content: 'Przycisk „WEZWIJ GRACZA” jest dostępny wyłącznie dla administracji.', ephemeral: true });
+          }
+          if (!/^\\d{17,20}$/.test(String(ticket.discord_id || ''))) {
+            return interaction.reply({ content: 'Autor ticketa nie ma połączonego konta Discord.', ephemeral: true });
+          }
+          await interaction.reply({ content: 'Wysłano wezwanie do autora ticketa.', ephemeral: true });
+          await interaction.channel.send({
+            content: '<@' + ticket.discord_id + '> **Obsługa TornadoMC prosi o powrót do ticketa.**',
+            allowedMentions: { users: [String(ticket.discord_id)] }
+          });
+          return;
+        }
+
+        if (!isOwner && !isStaff) {
+          return interaction.reply({ content: 'Nie masz uprawnień do zamknięcia tego ticketa.', ephemeral: true });
+        }
+
+        const now = Date.now();
+        const updated = await pool.query(
+          `UPDATE tickets
+           SET status = 'closed', needs_admin_reply = FALSE, updated_at = $1
+           WHERE id = $2
+           RETURNING id, subject, created_at`,
+          [now, ticketId]
+        );
+        if (!updated.rowCount) {
+          return interaction.reply({ content: 'Ten ticket nie istnieje lub został już usunięty.', ephemeral: true });
+        }
+
+        await interaction.update({
+          embeds: [ticketHeaderEmbed(updated.rows[0], true)],
+          components: [ticketHeaderButtons(ticketId, true)]
+        });
+        await interaction.channel.send({
+          embeds: [new EmbedBuilder()
+            .setColor(0x7f8c8d)
+            .setDescription('🔒 Ticket został zamknięty przez ' + (isOwner ? 'autora zgłoszenia.' : 'obsługę TornadoMC.'))
+            .setTimestamp(new Date(now))
+            .setFooter({ text: 'TornadoMC • System Ticketów' })],
+          allowedMentions: { parse: [] }
+        });
+      } catch (error) {
+        console.error('[TornadoMC] Obsługa przycisku ticketu nie powiodła się:', error.message);
+        const response = { content: 'Nie udało się wykonać tej czynności. Spróbuj ponownie.', ephemeral: true };
+        if (interaction.replied || interaction.deferred) {
+          await interaction.followUp(response).catch(() => {});
+        } else {
+          await interaction.reply(response).catch(() => {});
+        }
       }
     });
   }
