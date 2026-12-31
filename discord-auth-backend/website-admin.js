@@ -135,6 +135,18 @@ async function initializeWebsiteAdmin(pool) {
     VALUES ('features', FALSE), ('bugs', FALSE)
     ON CONFLICT (feature_key) DO NOTHING;
 
+    CREATE TABLE IF NOT EXISTS site_traffic_visits (
+      visitor_hash TEXT NOT NULL,
+      visit_day BIGINT NOT NULL,
+      source TEXT NOT NULL,
+      first_seen BIGINT NOT NULL,
+      PRIMARY KEY (visitor_hash, visit_day)
+    );
+    CREATE INDEX IF NOT EXISTS site_traffic_visits_first_seen
+      ON site_traffic_visits(first_seen DESC);
+    CREATE INDEX IF NOT EXISTS site_traffic_visits_source
+      ON site_traffic_visits(source, first_seen DESC);
+
     CREATE TABLE IF NOT EXISTS tickets (
       id BIGSERIAL PRIMARY KEY,
       user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -222,6 +234,62 @@ function attachWebsiteAdminRoutes(app, options) {
     clientId,
     botToken
   } = options;
+
+  function classifyTrafficSource(body = {}) {
+    const utmSource = String(body.utmSource || '').trim().toLowerCase().slice(0, 120);
+    let referrerHost = '';
+    try {
+      if (body.referrer) {
+        referrerHost = new URL(String(body.referrer).slice(0, 2000)).hostname.toLowerCase();
+      }
+    } catch {}
+    const candidate = (utmSource || referrerHost)
+      .replace(/^https?:\/\//, '')
+      .replace(/^www\./, '')
+      .split(/[/?#]/)[0]
+      .trim();
+    if (!candidate) return 'Bezpośrednio';
+
+    const ownHosts = new Set([
+      new URL(frontendOrigin).hostname.toLowerCase(),
+      'tornadomc.pl',
+      'www.tornadomc.pl',
+      'tornadomc.6mc.pl',
+      'www.tornadomc.6mc.pl'
+    ]);
+    if (ownHosts.has(candidate) || candidate.endsWith('.tornadomc.pl')) {
+      return 'Bezpośrednio';
+    }
+
+    const knownSources = [
+      [/chatgpt|openai/i, 'ChatGPT'],
+      [/google/i, 'Google'],
+      [/bing/i, 'Bing'],
+      [/duckduckgo/i, 'DuckDuckGo'],
+      [/yahoo/i, 'Yahoo'],
+      [/discord/i, 'Discord'],
+      [/youtube|youtu\.be/i, 'YouTube'],
+      [/tiktok/i, 'TikTok'],
+      [/instagram/i, 'Instagram'],
+      [/facebook|fb\.com/i, 'Facebook'],
+      [/reddit/i, 'Reddit'],
+      [/twitter|x\.com|t\.co/i, 'X'],
+      [/whatsapp|wa\.me/i, 'WhatsApp'],
+      [/twitch/i, 'Twitch'],
+      [/telegram|t\.me/i, 'Telegram'],
+      [/minecraft.*(server|list)|minecraft-mp/i, 'Listy serwerów Minecraft']
+    ];
+    for (const [pattern, label] of knownSources) {
+      if (pattern.test(candidate)) return label;
+    }
+
+    // Dla własnych kampanii UTM zachowujemy czytelną nazwę, a dla zwykłego
+    // odsyłacza pokazujemy wyłącznie domenę, bez ścieżki ani parametrów URL.
+    if (utmSource) {
+      return candidate.replace(/[._-]+/g, ' ').replace(/\b\w/g, char => char.toUpperCase()).slice(0, 80);
+    }
+    return candidate.slice(0, 100);
+  }
 
   // Dwukierunkowy most ticketów: jeden prywatny wątek Discord dla każdego zgłoszenia.
   const pendingTicketThreads = new Map();
@@ -1665,6 +1733,75 @@ function attachWebsiteAdminRoutes(app, options) {
         role: req.isTicketStaffOnly ? 'VIEV_TICKETS' : 'ADMIN_ROLE_ID'
       }
     });
+  });
+
+  // Anonimowa atrybucja pierwszego wejścia: maksymalnie jeden wpis na przeglądarkę dziennie.
+  app.post('/api/analytics/visit', async (req, res, next) => {
+    try {
+      if (req.get('origin') !== frontendOrigin) {
+        return res.status(403).json({ error: 'Origin not allowed.' });
+      }
+      const sessionHash = String(req.authSession && req.authSession.token_hash || '');
+      if (!sessionHash) return res.status(401).json({ error: 'Brak sesji analitycznej.' });
+
+      const now = Date.now();
+      const visitDay = Math.floor(now / 86400000);
+      const visitorHash = crypto.createHash('sha256')
+        .update(sessionHash + ':' + visitDay)
+        .digest('hex');
+      const source = classifyTrafficSource(req.body && typeof req.body === 'object' ? req.body : {});
+
+      const saved = await pool.query(
+        `INSERT INTO site_traffic_visits (visitor_hash, visit_day, source, first_seen)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (visitor_hash, visit_day) DO NOTHING`,
+        [visitorHash, visitDay, source, now]
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, recorded: saved.rowCount > 0 });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Dane do wykresu źródeł odwiedzin są dostępne wyłącznie administratorom.
+  app.get('/api/admin/traffic-sources', requireWebsiteAdmin, async (req, res, next) => {
+    try {
+      const requestedDays = String(req.query.days || '30');
+      const allowedDays = new Set(['7', '30', '90', '365', 'all']);
+      const days = allowedDays.has(requestedDays) ? requestedDays : '30';
+      const params = [];
+      let where = '';
+      if (days !== 'all') {
+        params.push(Date.now() - Number(days) * 86400000);
+        where = 'WHERE first_seen >= $1';
+      }
+      const result = await pool.query(
+        `SELECT source, COUNT(*)::int AS visits
+         FROM site_traffic_visits
+         ${where}
+         GROUP BY source
+         ORDER BY visits DESC, source ASC
+         LIMIT 20`,
+        params
+      );
+      const sources = result.rows.map(row => ({
+        name: String(row.source),
+        visits: Number(row.visits)
+      }));
+      const total = sources.reduce((sum, row) => sum + row.visits, 0);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        days,
+        total,
+        sources: sources.map(row => ({
+          ...row,
+          percentage: total ? Math.round(row.visits / total * 1000) / 10 : 0
+        }))
+      });
+    } catch (error) {
+      next(error);
+    }
   });
 
   // Statystyki
