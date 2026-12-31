@@ -691,6 +691,16 @@ function attachWebsiteAdminRoutes(app, options) {
         return text.length > limit ? text.slice(0, limit - 1) + '…' : text;
       };
 
+      // Dodaj link do prywatnego wątku, jeżeli jego utworzenie się powiodło.
+      const threadResult = await pool.query(
+        'SELECT thread_id FROM ticket_discord_threads WHERE ticket_id = $1',
+        [String(ticket.id)]
+      );
+      const threadId = threadResult.rows[0]?.thread_id || null;
+      const threadUrl = threadId
+        ? 'https://discord.com/channels/' + guildId + '/' + threadId
+        : null;
+
       const embed = new EmbedBuilder()
         .setColor(0x2ecc71)
         .setTitle('🎫 Nowy ticket #' + ticket.id)
@@ -699,15 +709,22 @@ function attachWebsiteAdminRoutes(app, options) {
         .addFields(
           { name: 'Użytkownik', value: clip(ticket.username, 100), inline: true },
           { name: 'Temat', value: clip(ticket.subject, 180), inline: true },
-          { name: 'Pierwsza wiadomość', value: clip(ticket.message, 1000), inline: false }
+          { name: 'Pierwsza wiadomość', value: clip(ticket.message, 1000), inline: false },
+          { name: 'Prywatny wątek Discord', value: threadUrl ? '[Otwórz rozmowę](' + threadUrl + ')' : 'Wątek nie został jeszcze utworzony.', inline: false }
         )
         .setFooter({ text: 'TornadoMC • System Ticketów' })
         .setTimestamp(new Date(ticket.createdAt));
 
+      // Powiadom rolę administratorów i obsługi, aby wiedzieli o nowym wątku.
+      const notifyRoles = [...new Set([String(adminRoleId || ''), String(ticketStaffRoleId || '')]
+        .filter(roleId => /^\\d{17,20}$/.test(roleId)))];
+      const roleMentions = notifyRoles.map(roleId => '<@&' + roleId + '>').join(' ');
+
       await bot.rest.post(Routes.channelMessages(TICKET_LOG_CHANNEL_ID), {
         body: {
+          content: roleMentions || undefined,
           embeds: [embed.toJSON()],
-          allowed_mentions: { parse: [] }
+          allowed_mentions: { parse: [], roles: notifyRoles }
         }
       });
 
