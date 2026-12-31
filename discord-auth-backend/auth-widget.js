@@ -1304,9 +1304,8 @@
 
     const discordAction = modal.querySelector('#tc-account-discord-action');
     if (discordLinked) {
-      discordAction.textContent = 'Discord połączony';
-      discordAction.disabled = true;
-      discordAction.classList.remove('tc-account-action-primary');
+      discordAction.textContent = 'Odśwież zgodę Discord';
+      discordAction.addEventListener('click', rejoinDiscord);
     } else {
       discordAction.textContent = 'Połącz Discord';
       discordAction.addEventListener('click', linkDiscord);
@@ -1753,6 +1752,29 @@
     }
   }
 
+  async function rejoinDiscord() {
+    if (loading) return;
+
+    loading = true;
+    render();
+
+    try {
+      const data = await request('/api/discord/rejoin', {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': csrfToken }
+      });
+
+      if (!data.authorizationUrl) throw new Error('Serwer nie zwrócił adresu ponownej autoryzacji Discord.');
+      window.location.assign(data.authorizationUrl);
+    } catch (error) {
+      showMessage(error instanceof Error
+        ? error.message
+        : 'Nie udało się odświeżyć zgody Discord.');
+      loading = false;
+      render();
+    }
+  }
+
   async function logout() {
     if (loading) return;
 
@@ -1816,6 +1838,8 @@
           showMessage('Zalogowano przez Discord. Konto jest gotowe do użycia.');
         } else if (completion.linked) {
           showMessage('Konto Discord zostało połączone.');
+        } else if (completion.joined) {
+          showMessage('Zgoda Discord została odświeżona. Bot może teraz dodać Cię na serwer TornadoMC.');
         } else {
           throw new Error('Serwer nie potwierdził zakończenia logowania Discord.');
         }
@@ -1830,6 +1854,7 @@
         'logged-in': 'Zalogowano przez Discord. Konto jest gotowe do użycia.',
         'email-not-verified': 'Discord nie zwrócił potwierdzonego adresu e-mail. Zweryfikuj e-mail w Discordzie i spróbuj ponownie.',
         'email-in-use': 'Ten adres e-mail jest już przypisany do innego konta TornadoMC.',
+        'guild-join-failed': 'Discord nie przyznał uprawnienia do dołączenia na serwer. Spróbuj ponownie i zaakceptuj prośbę o dostęp.',
         error: 'Nie udało się zalogować lub połączyć konta Discord.'
       };
       showMessage(discordMessages[discordResult] || discordMessages.error);
