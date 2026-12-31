@@ -15,6 +15,9 @@ const {
   Routes,
   Events,
   EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   ChannelType
 } = require('discord.js');
 
@@ -184,6 +187,7 @@ async function initializeWebsiteAdmin(pool) {
       created_at BIGINT NOT NULL
     );
     ALTER TABLE ticket_discord_threads ADD COLUMN IF NOT EXISTS dm_sent_at BIGINT;
+    ALTER TABLE ticket_discord_threads ADD COLUMN IF NOT EXISTS header_message_id TEXT;
   `);
 
   const purgeExpiredImages = async () => {
@@ -261,6 +265,55 @@ function attachWebsiteAdminRoutes(app, options) {
     }
   }
 
+  function ticketHeaderEmbed(ticket, closed = false) {
+    const embed = new EmbedBuilder()
+      .setColor(closed ? 0x7f8c8d : 0x54d5ff)
+      .setTitle('🎫 Ticket #' + ticket.id + ': ' + String(ticket.subject || 'Zgłoszenie').slice(0, 180))
+      .setDescription('Wątek jest prywatny. Prosimy nie pingować administracji.')
+      .setFooter({ text: closed ? 'TornadoMC • Ticket zamknięty' : 'TornadoMC • System Ticketów' })
+      .setTimestamp(new Date(Number(ticket.created_at) || Date.now()));
+    if (closed) embed.addFields({ name: 'Status', value: '🔒 Zamknięty', inline: true });
+    return embed;
+  }
+
+  function ticketHeaderButtons(ticketId, closed = false) {
+    return new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('tmc-ticket-close:' + ticketId)
+        .setLabel('Zamknij Ticket')
+        .setStyle(ButtonStyle.Danger)
+        .setDisabled(closed),
+      new ButtonBuilder()
+        .setCustomId('tmc-ticket-call:' + ticketId)
+        .setLabel('WEZWIJ GRACZA')
+        .setStyle(ButtonStyle.Primary)
+        .setDisabled(closed)
+    );
+  }
+
+  async function ensureTicketHeader(ticketId, thread, ticket) {
+    const saved = await pool.query(
+      'SELECT header_message_id FROM ticket_discord_threads WHERE ticket_id = $1',
+      [String(ticketId)]
+    );
+    const savedMessageId = saved.rows[0]?.header_message_id;
+    if (savedMessageId) {
+      const existing = await thread.messages.fetch(savedMessageId).catch(() => null);
+      if (existing) return existing;
+    }
+
+    const header = await thread.send({
+      embeds: [ticketHeaderEmbed(ticket)],
+      components: [ticketHeaderButtons(ticketId)],
+      allowedMentions: { parse: [] }
+    });
+    await pool.query(
+      'UPDATE ticket_discord_threads SET header_message_id = $2 WHERE ticket_id = $1',
+      [String(ticketId), header.id]
+    );
+    return header;
+  }
+
   async function ensureDiscordTicketThread(ticketId, userId) {
     const key = String(ticketId);
     if (pendingTicketThreads.has(key)) return pendingTicketThreads.get(key);
@@ -283,7 +336,7 @@ function attachWebsiteAdminRoutes(app, options) {
       catch { throw new Error('Dołącz najpierw do serwera Discord TornadoMC.'); }
 
       const ticketResult = await pool.query(
-        'SELECT id, subject FROM tickets WHERE id = $1 AND user_id = $2',
+        'SELECT id, subject, created_at FROM tickets WHERE id = $1 AND user_id = $2',
         [key, userId]
       );
       if (!ticketResult.rowCount) throw new Error('Nie znaleziono ticketa.');
@@ -298,6 +351,7 @@ function attachWebsiteAdminRoutes(app, options) {
           if (currentThread.archived) await currentThread.setArchived(false);
           if (currentThread.locked) await currentThread.setLocked(false);
           await currentThread.members.add(discordId);
+          await ensureTicketHeader(key, currentThread, ticketResult.rows[0]);
           await sendTicketThreadLinkDm(key, discordId, ticketResult.rows[0], currentThread);
           return currentThread;
         }
@@ -333,16 +387,13 @@ function attachWebsiteAdminRoutes(app, options) {
         throw error;
       }
 
-      await thread.send({
-        content: '🎫 **Ticket #' + ticket.id + ': ' + ticket.subject + '**\n_Wątek jest prywatny. Wiadomości gracza i obsługi są synchronizowane ze stroną TornadoMC._',
-        allowedMentions: { parse: [] }
-      });
+      await ensureTicketHeader(key, thread, ticket);
       const history = await pool.query(
         'SELECT id, sender_type, message, created_at FROM ticket_messages WHERE ticket_id = $1 ORDER BY id ASC',
         [key]
       );
       for (const row of history.rows) {
-        const sender = row.sender_type === 'admin' ? 'OBSŁUGA TORNADOMC' : 'UŻYTKOWNIK';
+        const sender = row.sender_type === 'admin' ? 'OBSŁUGA TORNADOMC' : 'TY';
         const attachments = await getTicketMessageAttachments(row.id);
         await sendThreadText(thread, sender, row.message || 'Dodano załączniki.', row.created_at, attachments);
       }
@@ -376,43 +427,56 @@ function attachWebsiteAdminRoutes(app, options) {
       month: '2-digit',
       year: 'numeric',
       hour: '2-digit',
-      minute: '2-digit'
+      minute: '2-digit',
+      second: '2-digit'
     });
     const chunks = [];
-    for (let offset = 0; offset < text.length; offset += 1700) {
-      chunks.push(text.slice(offset, offset + 1700));
+    for (let offset = 0; offset < text.length; offset += 3800) {
+      chunks.push(text.slice(offset, offset + 3800));
     }
     if (!chunks.length) chunks.push('');
     for (let index = 0; index < chunks.length; index += 1) {
-      const prefix = index === 0 ? String(heading) + ' · ' + dateLabel : 'dalsza część';
+      const embed = new EmbedBuilder()
+        .setColor(String(heading).toUpperCase().includes('OBSŁUGA') ? 0xf1c40f : 0x3498db)
+        .setAuthor({ name: index === 0 ? String(heading) : String(heading) + ' · dalsza część' })
+        .setDescription(chunks[index] || 'Dodano załączniki.')
+        .setFooter({ text: 'TornadoMC • ' + dateLabel })
+        .setTimestamp(messageDate);
       await thread.send({
-        content: '**' + prefix + '**\n' + chunks[index],
+        embeds: [embed],
         allowedMentions: { parse: [] }
       });
     }
 
-    // Załączniki z formularza WWW wysyłamy jako prawdziwe pliki Discorda,
-    // a nie sam tekst „Dodano załączniki”.
+    // Załączniki z formularza WWW wysyłamy jako prawdziwe pliki Discorda.
     for (const file of attachments || []) {
       const filename = cleanTicketFilename(file.filename);
+      const attachmentEmbed = new EmbedBuilder()
+        .setColor(0x95a5a6)
+        .setTitle('📎 ' + filename.slice(0, 240))
+        .setAuthor({ name: String(heading) })
+        .setFooter({ text: 'TornadoMC • ' + dateLabel })
+        .setTimestamp(messageDate);
       if (!file.data) {
-        await thread.send({
-          content: '**Załącznik: ' + filename + ' · ' + dateLabel + '**\nPlik nie jest już dostępny w bazie (obraz mógł zostać automatycznie usunięty po 3 dniach).',
-          allowedMentions: { parse: [] }
-        });
+        attachmentEmbed.setDescription('Plik nie jest już dostępny w bazie. Obraz mógł zostać automatycznie usunięty po 3 dniach.');
+        await thread.send({ embeds: [attachmentEmbed], allowedMentions: { parse: [] } });
         continue;
       }
 
       try {
         await thread.send({
-          content: '**Załącznik: ' + filename + ' · ' + dateLabel + '**',
+          embeds: [attachmentEmbed],
           files: [{ attachment: Buffer.from(file.data), name: filename }],
           allowedMentions: { parse: [] }
         });
       } catch (error) {
         console.error('[TornadoMC] Nie udało się wysłać załącznika ' + filename + ' do wątku ' + thread.id + ':', error.message);
+        const failureEmbed = new EmbedBuilder()
+          .setColor(0xe74c3c)
+          .setDescription('Nie udało się przesłać załącznika **' + filename + '**. Sprawdź uprawnienie bota „Załączanie plików”.')
+          .setFooter({ text: 'TornadoMC' });
         await thread.send({
-          content: 'Nie udało się przesłać załącznika **' + filename + '** na Discorda. Sprawdź uprawnienie bota „Załączanie plików”.',
+          embeds: [failureEmbed],
           allowedMentions: { parse: [] }
         }).catch(() => {});
       }
