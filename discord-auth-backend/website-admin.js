@@ -223,7 +223,7 @@ function attachWebsiteAdminRoutes(app, options) {
 
     const pending = (async () => {
       if (!bot || !bot.isReady()) throw new Error('Bot Discord nie jest obecnie połączony.');
-      if (!/^\\d{17,20}$/.test(TICKET_CHAT_CHANNEL_ID)) {
+      if (!/^\d{17,20}$/.test(TICKET_CHAT_CHANNEL_ID)) {
         throw new Error('Administrator musi ustawić TICKET_CHAT_CHANNEL_ID na osobny kanał tekstowy do prywatnych wątków.');
       }
 
@@ -232,7 +232,7 @@ function attachWebsiteAdminRoutes(app, options) {
         [userId]
       );
       const discordId = String(owner.rows[0]?.discord_id || '');
-      if (!/^\\d{17,20}$/.test(discordId)) throw new Error('Połącz Discord z kontem TornadoMC.');
+      if (!/^\d{17,20}$/.test(discordId)) throw new Error('Połącz Discord z kontem TornadoMC.');
 
       const guild = await bot.guilds.fetch(guildId);
       try { await guild.members.fetch({ user: discordId, force: true }); }
@@ -268,7 +268,7 @@ function attachWebsiteAdminRoutes(app, options) {
       }
 
       const ticket = ticketResult.rows[0];
-      const threadName = ('ticket-' + ticket.id + '-' + String(ticket.subject).replace(/[\\r\\n]+/g, ' ')).slice(0, 100);
+      const threadName = ('ticket-' + ticket.id + '-' + String(ticket.subject).replace(/[\r\n]+/g, ' ')).slice(0, 100);
       const thread = await parent.threads.create({
         name: threadName,
         type: ChannelType.PrivateThread,
@@ -289,7 +289,7 @@ function attachWebsiteAdminRoutes(app, options) {
       }
 
       await thread.send({
-        content: '🎫 **Ticket #' + ticket.id + ': ' + ticket.subject + '**\\n_Wątek jest prywatny. Wiadomości gracza i obsługi są synchronizowane ze stroną TornadoMC._',
+        content: '🎫 **Ticket #' + ticket.id + ': ' + ticket.subject + '**\n_Wątek jest prywatny. Wiadomości gracza i obsługi są synchronizowane ze stroną TornadoMC._',
         allowedMentions: { parse: [] }
       });
       const history = await pool.query(
@@ -301,7 +301,7 @@ function attachWebsiteAdminRoutes(app, options) {
         const date = new Date(Number(row.created_at)).toLocaleString('pl-PL');
         const body = String(row.message || 'Dodano załączniki.').slice(0, 1700);
         await thread.send({
-          content: '**' + sender + '** · ' + date + '\\n' + body,
+          content: '**' + sender + '** · ' + date + '\n' + body,
           allowedMentions: { parse: [] }
         });
       }
@@ -331,7 +331,7 @@ function attachWebsiteAdminRoutes(app, options) {
         if (thread.archived) await thread.setArchived(false);
         if (thread.locked) await thread.setLocked(false);
         await thread.send({
-          content: '**' + sender + '**\\n' + String(message || 'Dodano załączniki.').slice(0, 1800),
+          content: '**' + sender + '**\n' + String(message || 'Dodano załączniki.').slice(0, 1800),
           allowedMentions: { parse: [] }
         });
         return;
