@@ -33,9 +33,12 @@ Pozostałe wymagane zmienne pozostają bez zmian, w szczególności `DISCORD_BOT
 
 - Gdy właściciel ticketu jest członkiem serwera Discord TornadoMC, na stronie przy jego zgłoszeniu pojawia się przycisk „Zobacz w Discord”.
 - Dla ticketu powstaje jeden prywatny wątek `ticket-ID-temat`, a gracz zostaje do niego dodany.
-- Historia istniejąca na stronie jest kopiowana do wątku przy jego pierwszym utworzeniu.
+- Wątek zaczyna się od embeda z tytułem ticketa, informacją o prywatności oraz przyciskami „Zamknij Ticket” i „WEZWIJ GRACZA”. Stary tekstowy nagłówek w istniejącym wątku jest zastępowany embedem przy kolejnym otwarciu ticketu.
+- Każda wiadomość użytkownika i obsługi jest wysyłana jako osobny embed z datą i godziną; wiadomości autora są oznaczone jako „TY”.
 - Wiadomości gracza i członków obsługi z odpowiednimi rolami są zapisywane w bazie ticketów i pojawiają się w rozmowie na stronie.
 - Odpowiedzi napisane na stronie są wysyłane do tego samego wątku razem z załącznikami jako plikami Discorda.
+- „Zamknij Ticket” może kliknąć autor zgłoszenia lub obsługa/administracja; status jest od razu zapisywany w bazie i stronie.
+- „WEZWIJ GRACZA” może wykonać wyłącznie użytkownik z rolą `ADMIN_ROLE_ID`; bot oznacza autora ticketa w prywatnym wątku.
 - Przy każdej wiadomości z serwisu WWW Discord pokazuje pełną datę i godzinę w strefie Europe/Warsaw.
 - Załączniki do 5 MB każdy (maksymalnie 5 na wiadomość) są przesyłane do wątku; gdy obraz został już automatycznie usunięty po 3 dniach, bot poinformuje o braku pliku.
 - Wątek jest odarchiwizowywany przy kolejnym wejściu lub wysłaniu wiadomości.
