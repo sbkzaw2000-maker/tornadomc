@@ -19,6 +19,7 @@ const {
 } = require('discord.js');
 
 const TICKET_LOG_CHANNEL_ID = '1521830389641908326';
+const TICKET_CHAT_CHANNEL_ID = String(process.env.TICKET_CHAT_CHANNEL_ID || '').trim();
 const TICKET_STAFF_PANEL_URL = 'https://sbkzaw2000-maker.github.io/tornadomc/ticket-staff.html';
 const TICKET_USER_PAGE_URL = 'https://sbkzaw2000-maker.github.io/tornadomc/tickets.html';
 
@@ -230,7 +231,8 @@ function attachWebsiteAdminRoutes(app, options) {
     }
     const ticketResult = await pool.query('SELECT id, subject FROM tickets WHERE id = $1 AND user_id = $2', [ticketId, userId]);
     if (!ticketResult.rowCount) throw new Error('Nie znaleziono ticketa.');
-    const parent = await bot.channels.fetch(TICKET_LOG_CHANNEL_ID);
+    if (!/^\d{17,20}$/.test(TICKET_CHAT_CHANNEL_ID)) throw new Error('Administrator musi ustawić TICKET_CHAT_CHANNEL_ID — osobny kanał do prywatnych rozmów ticketów.');
+    const parent = await bot.channels.fetch(TICKET_CHAT_CHANNEL_ID);
     if (!parent || !parent.threads) throw new Error('Kanał ticketów Discord nie obsługuje wątków.');
     const ticket = ticketResult.rows[0];
     const thread = await parent.threads.create({
@@ -893,6 +895,7 @@ function attachWebsiteAdminRoutes(app, options) {
     try {
       const owned = await pool.query('SELECT id FROM tickets WHERE id = $1 AND user_id = $2', [ticketId, req.ticketUser.id]);
       if (!owned.rowCount) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
+      if (!TICKET_CHAT_CHANNEL_ID || !/^\d{17,20}$/.test(TICKET_CHAT_CHANNEL_ID)) return res.json({ available: false });
       if (!bot || !bot.isReady()) return res.json({ available: false, reason: 'Bot Discord jest chwilowo niedostępny.' });
       const account = await pool.query('SELECT discord_id FROM users WHERE id = $1', [req.ticketUser.id]);
       const discordId = String(account.rows[0]?.discord_id || '');
