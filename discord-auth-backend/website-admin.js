@@ -183,6 +183,7 @@ async function initializeWebsiteAdmin(pool) {
       thread_id TEXT NOT NULL UNIQUE,
       created_at BIGINT NOT NULL
     );
+    ALTER TABLE ticket_discord_threads ADD COLUMN IF NOT EXISTS dm_sent_at BIGINT;
   `);
 
   const purgeExpiredImages = async () => {
@@ -216,6 +217,43 @@ function attachWebsiteAdminRoutes(app, options) {
 
   // Dwukierunkowy most ticketów: jeden prywatny wątek Discord dla każdego zgłoszenia.
   const pendingTicketThreads = new Map();
+
+  // Wysyła graczowi DM z bezpośrednim linkiem do prywatnego wątku.
+  // Kolumna dm_sent_at zapobiega ponownemu wysyłaniu tej samej wiadomości.
+  async function sendTicketThreadLinkDm(ticketId, discordId, ticket, thread) {
+    const claim = await pool.query(
+      `UPDATE ticket_discord_threads
+       SET dm_sent_at = $2
+       WHERE ticket_id = $1 AND dm_sent_at IS NULL
+       RETURNING ticket_id`,
+      [String(ticketId), Date.now()]
+    );
+    if (!claim.rowCount) return false;
+
+    const threadUrl = 'https://discord.com/channels/' + guildId + '/' + thread.id;
+    try {
+      const recipient = await bot.users.fetch(discordId);
+      const embed = new EmbedBuilder()
+        .setColor(0x54d5ff)
+        .setTitle('🎫 Twój ticket #' + ticket.id + ' jest dostępny na Discordzie')
+        .setURL(threadUrl)
+        .setDescription('Rozmowa z obsługą TornadoMC ma już swój prywatny wątek. Kliknij tytuł wiadomości lub link poniżej, aby go otworzyć.')
+        .addFields({ name: 'Temat zgłoszenia', value: String(ticket.subject || 'Ticket #' + ticket.id).slice(0, 200) })
+        .setFooter({ text: 'TornadoMC • System Ticketów' })
+        .setTimestamp(new Date());
+
+      await recipient.send({
+        content: 'Otwórz swój ticket na Discordzie: ' + threadUrl,
+        embeds: [embed],
+        allowedMentions: { parse: [] }
+      });
+      console.log('[TornadoMC] Wysłano DM z linkiem do wątku ticketu #' + ticketId + ' do Discord ID ' + discordId + '.');
+      return true;
+    } catch (error) {
+      console.warn('[TornadoMC] Nie udało się wysłać DM z linkiem do ticketu #' + ticketId + ':', error.message);
+      return false;
+    }
+  }
 
   async function ensureDiscordTicketThread(ticketId, userId) {
     const key = String(ticketId);
@@ -254,6 +292,7 @@ function attachWebsiteAdminRoutes(app, options) {
           if (currentThread.archived) await currentThread.setArchived(false);
           if (currentThread.locked) await currentThread.setLocked(false);
           await currentThread.members.add(discordId);
+          await sendTicketThreadLinkDm(key, discordId, ticketResult.rows[0], currentThread);
           return currentThread;
         }
       }
@@ -301,6 +340,7 @@ function attachWebsiteAdminRoutes(app, options) {
         const date = new Date(Number(row.created_at)).toLocaleString('pl-PL');
         await sendThreadText(thread, sender + ' · ' + date, row.message || 'Dodano załączniki.');
       }
+      await sendTicketThreadLinkDm(key, discordId, ticket, thread);
       return thread;
     })();
 
