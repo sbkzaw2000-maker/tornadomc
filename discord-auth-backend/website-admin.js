@@ -259,7 +259,7 @@ function attachWebsiteAdminRoutes(app, options) {
       }
 
       const parent = await bot.channels.fetch(TICKET_CHAT_CHANNEL_ID);
-      if (!parent || !parent.threads || ![ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(parent.type)) {
+      if (!parent || !parent.threads || parent.type !== ChannelType.GuildText) {
         throw new Error('TICKET_CHAT_CHANNEL_ID musi wskazywać kanał tekstowy obsługujący wątki.');
       }
       const botPermissions = parent.permissionsFor(bot.user);
@@ -987,7 +987,7 @@ function attachWebsiteAdminRoutes(app, options) {
       const guild = await bot.guilds.fetch(guildId);
       await guild.members.fetch({ user: discordId, force: true });
       const parent = await bot.channels.fetch(TICKET_CHAT_CHANNEL_ID).catch(() => null);
-      if (!parent || !parent.threads || ![ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(parent.type)) {
+      if (!parent || !parent.threads || parent.type !== ChannelType.GuildText) {
         return res.json({ available: false, reason: 'Kanał prywatnych wątków nie jest poprawnie skonfigurowany.' });
       }
       const permissions = parent.permissionsFor(bot.user);
