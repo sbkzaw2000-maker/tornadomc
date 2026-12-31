@@ -115,6 +115,53 @@
     .stat-label { color: var(--muted); font-size: 12px; }
     .stat-value { font-size: 30px; font-weight: 800; margin-top: 4px; }
 
+    .traffic-layout {
+      display: grid;
+      grid-template-columns: minmax(190px, 250px) minmax(0, 1fr);
+      align-items: center;
+      gap: 26px;
+    }
+    .traffic-pie-chart {
+      width: min(230px, 62vw);
+      aspect-ratio: 1;
+      margin: 0 auto;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: conic-gradient(#203342 0 100%);
+      border: 1px solid var(--line);
+    }
+    .traffic-pie-hole {
+      width: 58%;
+      height: 58%;
+      border-radius: 50%;
+      background: #0b1925;
+      border: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 2px;
+      text-align: center;
+    }
+    .traffic-pie-hole strong { font-size: 30px; line-height: 1.1; }
+    .traffic-pie-hole span { color: var(--muted); font-size: 12px; }
+    .traffic-legend { display: grid; gap: 10px; min-width: 0; }
+    .traffic-legend-row {
+      display: grid;
+      grid-template-columns: 12px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+      font-size: 14px;
+    }
+    .traffic-legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+    .traffic-legend-name { overflow-wrap: anywhere; }
+    .traffic-legend-value { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    @media (max-width: 650px) {
+      .traffic-layout { grid-template-columns: 1fr; }
+      .traffic-legend { width: 100%; }
+    }
+
     .actions { display: flex; gap: 9px; flex-wrap: wrap; }
 
     .tc-button {
@@ -475,6 +522,36 @@
         <div class="stat-value" id="stat-unanswered-tickets">—</div>
       </div>
     </div>
+
+    <section class="panel" id="traffic-sources-panel" data-admin-only>
+      <div class="panel-head">
+        <div>
+          <h2>Skąd przychodzą użytkownicy?</h2>
+          <p class="small">Źródła pierwszego wejścia na stronę — jedna przeglądarka jest liczona maksymalnie raz dziennie.</p>
+        </div>
+        <label class="small" for="traffic-period">Zakres
+          <select id="traffic-period" class="tc-button" aria-label="Zakres statystyk ruchu">
+            <option value="7">Ostatnie 7 dni</option>
+            <option value="30" selected>Ostatnie 30 dni</option>
+            <option value="90">Ostatnie 90 dni</option>
+            <option value="365">Ostatnie 365 dni</option>
+            <option value="all">Cały okres</option>
+          </select>
+        </label>
+      </div>
+      <div class="traffic-layout">
+        <div id="traffic-pie-chart" class="traffic-pie-chart" role="img" aria-label="Wykres kołowy źródeł odwiedzin">
+          <div class="traffic-pie-hole">
+            <strong id="traffic-total">0</strong>
+            <span>wejść</span>
+          </div>
+        </div>
+        <div id="traffic-source-legend" class="traffic-legend" aria-live="polite">
+          <p class="empty-cell">Ładowanie źródeł odwiedzin…</p>
+        </div>
+      </div>
+      <p class="small">Przykładowe źródła: Google, Discord, YouTube, ChatGPT, inne strony i wejścia bezpośrednie.</p>
+    </section>
 
     <section class="panel" id="site-content-panel" data-admin-only>
       <div class="panel-head">
