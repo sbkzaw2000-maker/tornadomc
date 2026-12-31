@@ -35,6 +35,7 @@ Pozostałe wymagane zmienne pozostają bez zmian, w szczególności `DISCORD_BOT
 - Dla ticketu powstaje jeden prywatny wątek `ticket-ID-temat`, a gracz zostaje do niego dodany.
 - Wątek zaczyna się od embeda z tytułem ticketa, informacją o prywatności oraz przyciskami „Zamknij Ticket” i „WEZWIJ GRACZA”. Stary tekstowy nagłówek w istniejącym wątku jest zastępowany embedem przy kolejnym otwarciu ticketu.
 - Każda wiadomość użytkownika i obsługi jest wysyłana jako osobny embed z datą i godziną; wiadomości autora są oznaczone jako „TY”.
+- Backend zapisuje automatycznie identyfikator Discord nadawcy oraz powiązane konto TornadoMC. Jeśli autor ticketa ma także rolę administratora, jego wiadomości nadal są oznaczane jako „TY”; inni administratorzy są oznaczani jako „OBSŁUGA TORNADOMC”.
 - Wiadomości gracza i członków obsługi z odpowiednimi rolami są zapisywane w bazie ticketów i pojawiają się w rozmowie na stronie.
 - Odpowiedzi napisane na stronie są wysyłane do tego samego wątku razem z załącznikami jako plikami Discorda.
 - „Zamknij Ticket” może kliknąć autor zgłoszenia lub obsługa/administracja; status jest od razu zapisywany w bazie i stronie.
