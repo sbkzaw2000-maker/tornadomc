@@ -86,7 +86,7 @@
     <div id="ticket-app" class="grid" hidden>
       <section class="card">
         <h2>Utwórz nowe zgłoszenie</h2>
-        <p class="muted">Polecane jest połączenie Discord do otrzymania powiadomień.</p>
+        <p class="muted">Jeśli jesteś na serwerze Discord TornadoMC, przy zgłoszeniu pojawi się przycisk „Zobacz w Discord”. Wiadomości ze strony i prywatnego wątku będą synchronizowane.</p>
         <form id="ticket-create-form" class="form">
           <label for="ticket-subject">Temat</label>
           <input id="ticket-subject" name="subject" minlength="4" maxlength="120" required placeholder="Np. Problem z zamówieniem">
@@ -111,7 +111,7 @@
         <article id="my-ticket-conversation" class="conversation" hidden>
           <div class="conversation-head">
             <div><h2 id="my-ticket-title">Ticket</h2><p id="my-ticket-meta" class="muted"></p></div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="my-ticket-discord" class="button" type="button">💬 Zobacz w Discord</button><button id="my-ticket-close" class="button danger" type="button">Zamknij ticket</button></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="my-ticket-discord" class="button" type="button" hidden>💬 Zobacz w Discord</button><button id="my-ticket-close" class="button danger" type="button">Zamknij ticket</button></div>
           </div>
           <div id="my-ticket-messages" class="messages" aria-live="polite"></div>
           <form id="my-ticket-reply-form" class="reply">
