@@ -216,7 +216,7 @@ function attachWebsiteAdminRoutes(app, options) {
     if (!bot || !bot.isReady()) throw new Error('Bot Discord nie jest obecnie połączony.');
     const owner = await pool.query('SELECT discord_id, discord_username, discord_global_name FROM users WHERE id = $1', [userId]);
     const discordId = String(owner.rows[0]?.discord_id || '');
-    if (!/^\\d{17,20}$/.test(discordId)) throw new Error('Połącz Discord z kontem TornadoMC.');
+    if (!/^\d{17,20}$/.test(discordId)) throw new Error('Połącz Discord z kontem TornadoMC.');
     const guild = await bot.guilds.fetch(guildId);
     let member;
     try { member = await guild.members.fetch({ user: discordId, force: true }); }
@@ -900,7 +900,7 @@ function attachWebsiteAdminRoutes(app, options) {
       if (!bot || !bot.isReady()) return res.json({ available: false, reason: 'Bot Discord jest chwilowo niedostępny.' });
       const account = await pool.query('SELECT discord_id FROM users WHERE id = $1', [req.ticketUser.id]);
       const discordId = String(account.rows[0]?.discord_id || '');
-      if (!/^\\d{17,20}$/.test(discordId)) return res.json({ available: false });
+      if (!/^\d{17,20}$/.test(discordId)) return res.json({ available: false });
       const guild = await bot.guilds.fetch(guildId);
       await guild.members.fetch({ user: discordId, force: true });
       res.setHeader('Cache-Control', 'no-store, max-age=0');
