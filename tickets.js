@@ -291,7 +291,7 @@
         headers: { 'X-CSRF-Token': state.csrfToken },
         body: JSON.stringify({})
       });
-      window.open(result.url, '_blank', 'noopener,noreferrer');
+      window.location.href = result.url;
     } catch (error) {
       window.alert(error.message);
     } finally {
