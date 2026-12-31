@@ -295,6 +295,8 @@
   $('#ticket-reply-form').addEventListener('submit', sendReply);
   $('#ticket-status-button').addEventListener('click', changeStatus);
 
+  setInterval(() => { if (state.authorized && state.selectedTicketId && !document.hidden) openTicket(state.selectedTicketId); }, 7000);
+
   showGate('Sprawdzam konto i role Discord…');
   refreshAccess();
 })();
