@@ -299,6 +299,8 @@
     }
   });
 
+  setInterval(() => { if (state.loggedIn && state.selectedTicketId && !document.hidden) openTicket(state.selectedTicketId); }, 7000);
+
   $('#ticket-check-session').addEventListener('click', checkSession);
   $('#ticket-create-form').addEventListener('submit', createTicket);
   $('#ticket-refresh').addEventListener('click', () => loadTickets().catch(error => showStatus('#ticket-create-status', error.message, 'error')));
