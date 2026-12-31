@@ -218,8 +218,7 @@ function attachWebsiteAdminRoutes(app, options) {
     const discordId = String(owner.rows[0]?.discord_id || '');
     if (!/^\d{17,20}$/.test(discordId)) throw new Error('Połącz Discord z kontem TornadoMC.');
     const guild = await bot.guilds.fetch(guildId);
-    let member;
-    try { member = await guild.members.fetch({ user: discordId, force: true }); }
+    try { await guild.members.fetch({ user: discordId, force: true }); }
     catch { throw new Error('Dołącz najpierw do serwera Discord TornadoMC.'); }
     const existing = await pool.query('SELECT thread_id FROM ticket_discord_threads WHERE ticket_id = $1', [ticketId]);
     if (existing.rowCount) {
@@ -250,12 +249,9 @@ function attachWebsiteAdminRoutes(app, options) {
       'SELECT sender_type, message, created_at FROM ticket_messages WHERE ticket_id = $1 ORDER BY id ASC',
       [ticketId]
     );
-    await thread.send({
-      content: '🎫 **Ticket #' + ticket.id + ': ' + ticket.subject + '**\\n' +
-        history.rows.map(row => '**' + (row.sender_type === 'admin' ? 'OBSŁUGA TORNADOMC' : 'UŻYTKOWNIK') + '** · ' + new Date(Number(row.created_at)).toLocaleString('pl-PL') + '\\n' + String(row.message).slice(0, 1800)).join('\\n\\n').slice(0, 1900) +
-        '\\n\\n_Wiadomości w tym wątku są synchronizowane ze stroną TornadoMC._',
-      allowedMentions: { parse: [] }
-    });
+    const transcript = '🎫 **Ticket #' + ticket.id + ': ' + ticket.subject + '**\n' +
+      history.rows.map(row => '**' + (row.sender_type === 'admin' ? 'OBSŁUGA TORNADOMC' : 'UŻYTKOWNIK') + '** · ' + new Date(Number(row.created_at)).toLocaleString('pl-PL') + '\n' + String(row.message).slice(0, 700)).join('\n\n');
+    await thread.send({ content: (transcript + '\n\n_Wiadomości w tym wątku są synchronizowane ze stroną TornadoMC._').slice(0, 1990), allowedMentions: { parse: [] } });
     return thread;
   }
 
@@ -266,7 +262,7 @@ function attachWebsiteAdminRoutes(app, options) {
       const thread = await bot.channels.fetch(found.rows[0].thread_id).catch(() => null);
       if (!thread) return;
       await thread.send({
-        content: '**' + sender + '**\\n' + String(message || 'Dodano załączniki.').slice(0, 1800),
+        content: '**' + sender + '**\n' + String(message || 'Dodano załączniki.').slice(0, 1800),
         allowedMentions: { parse: [] }
       });
     } catch (error) {
