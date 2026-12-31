@@ -330,8 +330,8 @@ function attachWebsiteAdminRoutes(app, options) {
     if (legacyHeader) await legacyHeader.delete().catch(() => {});
 
     const header = await thread.send({
-      embeds: [ticketHeaderEmbed(ticket)],
-      components: [ticketHeaderButtons(ticketId)],
+      embeds: [ticketHeaderEmbed(ticket, ticket.status === 'closed')],
+      components: [ticketHeaderButtons(ticketId, ticket.status === 'closed')],
       allowedMentions: { parse: [] }
     });
     await pool.query(
@@ -339,6 +339,26 @@ function attachWebsiteAdminRoutes(app, options) {
       [String(ticketId), header.id]
     );
     return header;
+  }
+
+  async function refreshTicketHeader(ticketId) {
+    try {
+      if (!bot || !bot.isReady()) return;
+      const result = await pool.query(
+        `SELECT t.id, t.subject, t.status, t.created_at, b.thread_id
+         FROM tickets t
+         JOIN ticket_discord_threads b ON b.ticket_id = t.id
+         WHERE t.id = $1`,
+        [String(ticketId)]
+      );
+      if (!result.rowCount) return;
+      const ticket = result.rows[0];
+      const thread = await bot.channels.fetch(ticket.thread_id).catch(() => null);
+      if (!thread || !thread.isThread?.()) return;
+      await ensureTicketHeader(ticketId, thread, ticket);
+    } catch (error) {
+      console.warn('[TornadoMC] Nie udało się odświeżyć nagłówka ticketu #' + ticketId + ':', error.message);
+    }
   }
 
   async function ensureDiscordTicketThread(ticketId, userId) {
@@ -1471,6 +1491,7 @@ function attachWebsiteAdminRoutes(app, options) {
         [Date.now(), ticketId, req.ticketUser.id]
       );
       if (!result.rowCount) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
+      await refreshTicketHeader(ticketId);
       res.json({ ok: true, status: 'closed' });
     } catch (error) {
       next(error);
@@ -1898,6 +1919,7 @@ function attachWebsiteAdminRoutes(app, options) {
         [status, Date.now(), ticketId]
       );
       if (!result.rowCount) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
+      await refreshTicketHeader(ticketId);
       if (!req.isTicketStaffOnly) await writeAudit(req, null, status === 'closed'
         ? `Zamknięto ticket #${ticketId}`
         : `Ponownie otwarto ticket #${ticketId}`, null);
