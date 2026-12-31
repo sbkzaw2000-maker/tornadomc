@@ -299,11 +299,7 @@ function attachWebsiteAdminRoutes(app, options) {
       for (const row of history.rows) {
         const sender = row.sender_type === 'admin' ? 'OBSŁUGA TORNADOMC' : 'UŻYTKOWNIK';
         const date = new Date(Number(row.created_at)).toLocaleString('pl-PL');
-        const body = String(row.message || 'Dodano załączniki.').slice(0, 1700);
-        await thread.send({
-          content: '**' + sender + '** · ' + date + '\n' + body,
-          allowedMentions: { parse: [] }
-        });
+        await sendThreadText(thread, sender + ' · ' + date, row.message || 'Dodano załączniki.');
       }
       return thread;
     })();
@@ -316,6 +312,22 @@ function attachWebsiteAdminRoutes(app, options) {
     }
   }
 
+  async function sendThreadText(thread, heading, value) {
+    const text = String(value || 'Dodano załączniki.');
+    const chunks = [];
+    for (let offset = 0; offset < text.length; offset += 1700) {
+      chunks.push(text.slice(offset, offset + 1700));
+    }
+    if (!chunks.length) chunks.push('');
+    for (let index = 0; index < chunks.length; index += 1) {
+      const prefix = index === 0 ? heading : 'dalsza część';
+      await thread.send({
+        content: '**' + prefix + '**\n' + chunks[index],
+        allowedMentions: { parse: [] }
+      });
+    }
+  }
+
   async function sendTicketMessageToDiscord(ticketId, sender, message) {
     try {
       if (!bot || !bot.isReady()) return;
@@ -324,21 +336,14 @@ function attachWebsiteAdminRoutes(app, options) {
         [ticketId]
       );
       let thread = null;
-      if (found.rowCount) {
-        thread = await bot.channels.fetch(found.rows[0].thread_id).catch(() => null);
-      }
+      if (found.rowCount) thread = await bot.channels.fetch(found.rows[0].thread_id).catch(() => null);
       if (thread && thread.isThread?.()) {
         if (thread.archived) await thread.setArchived(false);
         if (thread.locked) await thread.setLocked(false);
-        await thread.send({
-          content: '**' + sender + '**\n' + String(message || 'Dodano załączniki.').slice(0, 1800),
-          allowedMentions: { parse: [] }
-        });
+        await sendThreadText(thread, sender, message);
         return;
       }
-
-      // Jeśli wcześniejsze utworzenie wątku się nie powiodło lub wątek usunięto,
-      // utworzenie nowego wątku odtworzy całą dotychczasową historię z bazy.
+      // Gdy wątku jeszcze nie ma lub został usunięty, odtwórz go z całej historii bazy.
       const ticket = await pool.query('SELECT user_id FROM tickets WHERE id = $1', [ticketId]);
       if (ticket.rowCount) await ensureDiscordTicketThread(ticketId, ticket.rows[0].user_id);
     } catch (error) {
@@ -974,13 +979,21 @@ function attachWebsiteAdminRoutes(app, options) {
     try {
       const owned = await pool.query('SELECT id FROM tickets WHERE id = $1 AND user_id = $2', [ticketId, req.ticketUser.id]);
       if (!owned.rowCount) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
-      if (!TICKET_CHAT_CHANNEL_ID || !/^\d{17,20}$/.test(TICKET_CHAT_CHANNEL_ID)) return res.json({ available: false });
+      if (!/^\d{17,20}$/.test(TICKET_CHAT_CHANNEL_ID)) return res.json({ available: false });
       if (!bot || !bot.isReady()) return res.json({ available: false, reason: 'Bot Discord jest chwilowo niedostępny.' });
       const account = await pool.query('SELECT discord_id FROM users WHERE id = $1', [req.ticketUser.id]);
       const discordId = String(account.rows[0]?.discord_id || '');
       if (!/^\d{17,20}$/.test(discordId)) return res.json({ available: false });
       const guild = await bot.guilds.fetch(guildId);
       await guild.members.fetch({ user: discordId, force: true });
+      const parent = await bot.channels.fetch(TICKET_CHAT_CHANNEL_ID).catch(() => null);
+      if (!parent || !parent.threads || ![ChannelType.GuildText, ChannelType.GuildAnnouncement].includes(parent.type)) {
+        return res.json({ available: false, reason: 'Kanał prywatnych wątków nie jest poprawnie skonfigurowany.' });
+      }
+      const permissions = parent.permissionsFor(bot.user);
+      if (!permissions || !permissions.has(['ViewChannel', 'CreatePrivateThreads', 'SendMessagesInThreads', 'ManageThreads'])) {
+        return res.json({ available: false, reason: 'Bot nie ma wymaganych uprawnień do tworzenia prywatnych wątków.' });
+      }
       res.setHeader('Cache-Control', 'no-store, max-age=0');
       return res.json({ available: true });
     } catch (error) {
