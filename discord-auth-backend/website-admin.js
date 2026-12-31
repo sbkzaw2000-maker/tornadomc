@@ -861,6 +861,9 @@ function attachWebsiteAdminRoutes(app, options) {
       client.release();
       client = null;
 
+      try { await ensureDiscordTicketThread(String(ticketId), req.ticketUser.id); }
+      catch (error) { console.log('[TornadoMC] Wątek Discord nie został utworzony przy ticketcie #' + ticketId + ': ' + error.message); }
+
       await sendNewTicketNotification({
         id: String(ticketId),
         subject,
@@ -875,6 +878,26 @@ function attachWebsiteAdminRoutes(app, options) {
       next(error);
     } finally {
       if (client) client.release();
+    }
+  });
+
+  app.get('/api/tickets/:ticketId/discord', requireTicketUser, async (req, res) => {
+    const ticketId = parseTicketId(req, res);
+    if (!ticketId) return;
+    try {
+      const owned = await pool.query('SELECT id FROM tickets WHERE id = $1 AND user_id = $2', [ticketId, req.ticketUser.id]);
+      if (!owned.rowCount) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
+      if (!bot || !bot.isReady()) return res.json({ available: false, reason: 'Bot Discord jest chwilowo niedostępny.' });
+      const account = await pool.query('SELECT discord_id FROM users WHERE id = $1', [req.ticketUser.id]);
+      const discordId = String(account.rows[0]?.discord_id || '');
+      if (!/^\\d{17,20}$/.test(discordId)) return res.json({ available: false });
+      const guild = await bot.guilds.fetch(guildId);
+      await guild.members.fetch({ user: discordId, force: true });
+      res.setHeader('Cache-Control', 'no-store, max-age=0');
+      return res.json({ available: true });
+    } catch (error) {
+      if (error && (error.code === 10007 || error.code === 10004 || error.code === 10013)) return res.json({ available: false });
+      return res.json({ available: false, reason: 'Nie udało się sprawdzić członkostwa na Discordzie.' });
     }
   });
 
