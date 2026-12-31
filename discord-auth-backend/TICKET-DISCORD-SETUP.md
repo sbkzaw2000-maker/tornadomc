@@ -13,7 +13,7 @@ Zalecane uprawnienia kanału:
 - `@everyone`: Wyświetlanie kanału — TAK; Czytanie historii — TAK; Wysyłanie wiadomości — NIE; Tworzenie wątków prywatnych — NIE; Wysyłanie wiadomości w wątkach — TAK.
 - Rola obsługi ticketów (`TICKET_STAFF_ROLE_ID`): Wyświetlanie kanału, Zarządzanie wątkami i Wysyłanie wiadomości w wątkach — TAK.
 - Rola administratorów (`ADMIN_ROLE_ID`): Wyświetlanie kanału, Zarządzanie wątkami i Wysyłanie wiadomości w wątkach — TAK.
-- Bot TornadoMC: Wyświetlanie kanału, Tworzenie wątków prywatnych, Zarządzanie wątkami i Wysyłanie wiadomości w wątkach — TAK.
+- Bot TornadoMC: Wyświetlanie kanału, Tworzenie wątków prywatnych, Zarządzanie wątkami, Wysyłanie wiadomości w wątkach i Załączanie plików — TAK.
 
 Prywatny wątek widzi jego zaproszony właściciel oraz osoby z uprawnieniem Zarządzanie wątkami. Nie publikuj treści ticketów w samym kanale nadrzędnym.
 
@@ -35,7 +35,9 @@ Pozostałe wymagane zmienne pozostają bez zmian, w szczególności `DISCORD_BOT
 - Dla ticketu powstaje jeden prywatny wątek `ticket-ID-temat`, a gracz zostaje do niego dodany.
 - Historia istniejąca na stronie jest kopiowana do wątku przy jego pierwszym utworzeniu.
 - Wiadomości gracza i członków obsługi z odpowiednimi rolami są zapisywane w bazie ticketów i pojawiają się w rozmowie na stronie.
-- Odpowiedzi napisane na stronie są wysyłane do tego samego wątku.
+- Odpowiedzi napisane na stronie są wysyłane do tego samego wątku razem z załącznikami jako plikami Discorda.
+- Przy każdej wiadomości z serwisu WWW Discord pokazuje pełną datę i godzinę w strefie Europe/Warsaw.
+- Załączniki do 5 MB każdy (maksymalnie 5 na wiadomość) są przesyłane do wątku; gdy obraz został już automatycznie usunięty po 3 dniach, bot poinformuje o braku pliku.
 - Wątek jest odarchiwizowywany przy kolejnym wejściu lub wysłaniu wiadomości.
 - Przy pierwszym utworzeniu wątku bot wysyła właścicielowi DM z bezpośrednim linkiem do rozmowy. Jeśli użytkownik ma zablokowane wiadomości prywatne, błąd jest zapisany w logach, a próba może zostać ponowiona przy kolejnym otwarciu ticketu.
 
