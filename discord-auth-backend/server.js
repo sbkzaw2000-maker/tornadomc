@@ -1355,6 +1355,51 @@ app.post(
   }
 );
 
+// Stare konta Discord muszą ponownie zaakceptować zakres guilds.join.
+// Nie rozłączamy konta — weryfikujemy, że autoryzowany Discord jest nadal przypisany.
+app.post(
+  '/api/discord/rejoin',
+  requireCsrf,
+  requireUser,
+  async (req, res, next) => {
+    try {
+      if (!req.user.discord_id) {
+        return res.status(409).json({
+          error: 'Najpierw połącz konto Discord z kontem TornadoMC.'
+        });
+      }
+
+      const state = crypto.randomBytes(32).toString('base64url');
+
+      await pool.query(
+        `INSERT INTO discord_oauth_states
+           (state_hash, session_hash, user_id, flow_type, expires_at)
+         VALUES ($1, $2, $3, 'rejoin', $4)`,
+        [
+          hash(state),
+          req.authSession.token_hash,
+          req.user.id,
+          Date.now() + 10 * 60 * 1000
+        ]
+      );
+
+      const authorizationUrl = new URL('https://discord.com/oauth2/authorize');
+      authorizationUrl.search = new URLSearchParams({
+        client_id: process.env.DISCORD_CLIENT_ID,
+        redirect_uri: redirectUri,
+        response_type: 'code',
+        scope: 'identify guilds.join',
+        prompt: 'consent',
+        state
+      }).toString();
+
+      res.json({ authorizationUrl: authorizationUrl.toString() });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 function redirectToFrontend(res, result, extraParams = {}) {
   const target = new URL(frontendUrl);
   target.searchParams.set('discord', result);
@@ -1421,9 +1466,9 @@ app.get(
       // Validate the one-time OAuth state here; validate the original session
       // later during the ticket exchange on the frontend origin.
       const flowType = stateRow.flow_type || 'link';
-      if (flowType === 'link') {
+      if (flowType === 'link' || flowType === 'rejoin') {
         if (!stateRow.session_hash || !stateRow.user_id) {
-          console.warn('[Discord OAuth] Link callback rejected: missing session/account binding.');
+          console.warn('[Discord OAuth] Link/rejoin callback rejected: missing session/account binding.');
           return redirectToFrontend(res, 'error');
         }
       } else if (flowType === 'login') {
@@ -1485,7 +1530,23 @@ app.get(
         ? discordUser.global_name.trim().slice(0, 100)
         : null;
 
-      if (flowType === 'link') {
+      if (flowType === 'rejoin') {
+        const linkedAccount = await pool.query(
+          'SELECT discord_id FROM users WHERE id = $1',
+          [stateRow.user_id]
+        );
+        if (!linkedAccount.rows[0] || linkedAccount.rows[0].discord_id !== discordUser.id) {
+          console.warn('[Discord OAuth] Rejoin rejected: authorized Discord account differs from linked account.');
+          return redirectToFrontend(res, 'error');
+        }
+      }
+
+      if (flowType === 'link' || flowType === 'rejoin') {
+        if (!String(tokenData.scope || '').split(/\\s+/).includes('guilds.join')) {
+          console.warn('[Discord OAuth] Missing guilds.join scope in granted token.');
+          return redirectToFrontend(res, 'guild-join-failed');
+        }
+
         // Discord wymaga zakresu guilds.join oraz tokenu bota z tej samej aplikacji.
         // PUT jest idempotentny: 201 oznacza dodanie, 204 oznacza, że użytkownik już był na serwerze.
         const joinResponse = await fetch(
@@ -1522,12 +1583,16 @@ app.get(
         const ticket = await createDiscordOAuthTicket({
           sessionHash: stateRow.session_hash,
           userId: stateRow.user_id,
-          flowType: 'link',
+          flowType,
           discordId: discordUser.id,
           discordUsername,
           discordGlobalName
         });
-        console.log('[Discord OAuth] Link authorized by Discord; waiting for frontend session handoff.');
+        console.log(
+          flowType === 'rejoin'
+            ? '[Discord OAuth] Existing Discord link permissions refreshed.'
+            : '[Discord OAuth] Link authorized by Discord; waiting for frontend session handoff.'
+        );
         return redirectToFrontend(res, 'complete', { ticket });
       }
 
@@ -1673,43 +1738,56 @@ app.post('/api/auth/discord/complete', authRateLimit, async (req, res, next) => 
       return res.status(400).json({ error: 'Kod logowania Discord wygasł lub został już wykorzystany. Rozpocznij logowanie ponownie.' });
     }
 
-    if (ticketRow.flow_type === 'link') {
+    if (ticketRow.flow_type === 'link' || ticketRow.flow_type === 'rejoin') {
       if (
         !req.authSession.user_id ||
         String(ticketRow.user_id) !== String(req.authSession.user_id) ||
         ticketRow.session_hash !== req.authSession.token_hash
       ) {
         await client.query('ROLLBACK');
-        console.warn('[Discord OAuth] Link handoff rejected: original account session is missing or changed.');
-        return res.status(403).json({ error: 'Sesja konta wygasła podczas łączenia Discorda. Zaloguj się ponownie i spróbuj połączyć konto.' });
+        console.warn('[Discord OAuth] Link/rejoin handoff rejected: original account session is missing or changed.');
+        return res.status(403).json({ error: 'Sesja konta wygasła podczas autoryzacji Discorda. Zaloguj się ponownie i spróbuj ponownie.' });
       }
 
-      try {
-        const update = await client.query(
-          `UPDATE users
-           SET discord_id = $1,
-               discord_username = $2,
-               discord_global_name = $3
-           WHERE id = $4
-             AND (discord_id IS NULL OR discord_id = $1)
-           RETURNING id`,
-          [ticketRow.discord_id, ticketRow.discord_username, ticketRow.discord_global_name, ticketRow.user_id]
+      if (ticketRow.flow_type === 'link') {
+        try {
+          const update = await client.query(
+            `UPDATE users
+             SET discord_id = $1,
+                 discord_username = $2,
+                 discord_global_name = $3
+             WHERE id = $4
+               AND (discord_id IS NULL OR discord_id = $1)
+             RETURNING id`,
+            [ticketRow.discord_id, ticketRow.discord_username, ticketRow.discord_global_name, ticketRow.user_id]
+          );
+          if (update.rowCount !== 1) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ error: 'To konto Discord jest już połączone z innym kontem TornadoMC.' });
+          }
+        } catch (error) {
+          if (error.code === '23505') {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ error: 'To konto Discord jest już połączone z innym kontem TornadoMC.' });
+          }
+          throw error;
+        }
+      } else {
+        const linked = await client.query(
+          'SELECT discord_id FROM users WHERE id = $1 FOR UPDATE',
+          [ticketRow.user_id]
         );
-        if (update.rowCount !== 1) {
+        if (!linked.rows[0] || linked.rows[0].discord_id !== ticketRow.discord_id) {
           await client.query('ROLLBACK');
-          return res.status(409).json({ error: 'To konto Discord jest już połączone z innym kontem TornadoMC.' });
+          return res.status(409).json({ error: 'Autoryzowane konto Discord nie zgadza się z kontem połączonym z TornadoMC.' });
         }
-      } catch (error) {
-        if (error.code === '23505') {
-          await client.query('ROLLBACK');
-          return res.status(409).json({ error: 'To konto Discord jest już połączone z innym kontem TornadoMC.' });
-        }
-        throw error;
       }
 
       await client.query('DELETE FROM discord_oauth_tickets WHERE ticket_hash = $1', [ticketRow.ticket_hash]);
       await client.query('COMMIT');
-      return res.json({ linked: true });
+      return ticketRow.flow_type === 'link'
+        ? res.json({ linked: true })
+        : res.json({ joined: true });
     }
 
     if (ticketRow.flow_type !== 'login' || !ticketRow.user_id) {
