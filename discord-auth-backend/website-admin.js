@@ -152,9 +152,13 @@ async function initializeWebsiteAdmin(pool) {
       sender_type TEXT NOT NULL CHECK (sender_type IN ('user', 'admin')),
       sender_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
       sender_email TEXT,
+      sender_discord_id TEXT,
       message TEXT NOT NULL,
       created_at BIGINT NOT NULL
     );
+
+    ALTER TABLE ticket_messages
+      ADD COLUMN IF NOT EXISTS sender_discord_id TEXT;
 
     CREATE INDEX IF NOT EXISTS tickets_user_updated
       ON tickets(user_id, updated_at DESC);
@@ -551,8 +555,8 @@ function attachWebsiteAdminRoutes(app, options) {
           ? mapped.rows[0].user_id
           : (senderAccount.rows[0]?.id || null);
         await pool.query(
-          'INSERT INTO ticket_messages (ticket_id, sender_type, sender_user_id, sender_email, message, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
-          [mapped.rows[0].ticket_id, senderType, senderAccountId, 'Discord: ' + displayName, body, now]
+          'INSERT INTO ticket_messages (ticket_id, sender_type, sender_user_id, sender_email, sender_discord_id, message, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+          [mapped.rows[0].ticket_id, senderType, senderAccountId, 'Discord: ' + displayName, message.author.id, body, now]
         );
         await pool.query(
           'UPDATE tickets SET status = \'open\', needs_admin_reply = $1, updated_at = $2 WHERE id = $3',
@@ -1028,6 +1032,7 @@ function attachWebsiteAdminRoutes(app, options) {
       id: String(row.id),
       senderType: row.sender_type,
       senderName,
+      senderDiscordId: row.sender_discord_id || null,
       message: row.message,
       createdAt: Number(row.created_at),
       attachments: attachmentRows.rows.map(attachmentMetadata)
@@ -1203,9 +1208,9 @@ function attachWebsiteAdminRoutes(app, options) {
       const ticketId = created.rows[0].id;
       const messageResult = await client.query(
         `INSERT INTO ticket_messages
-         (ticket_id, sender_type, sender_user_id, sender_email, message, created_at)
-         VALUES ($1, 'user', $2, $3, $4, $5) RETURNING id`,
-        [ticketId, req.ticketUser.id, req.ticketUser.email, message || 'Dodano załączniki.', now]
+         (ticket_id, sender_type, sender_user_id, sender_email, sender_discord_id, message, created_at)
+         VALUES ($1, 'user', $2, $3, $4, $5, $6) RETURNING id`,
+        [ticketId, req.ticketUser.id, req.ticketUser.email, req.ticketUser.discord_id || null, message || 'Dodano załączniki.', now]
       );
       await saveTicketAttachments(client, ticketId, messageResult.rows[0].id, files);
       await client.query('COMMIT');
@@ -1307,7 +1312,7 @@ function attachWebsiteAdminRoutes(app, options) {
       if (!ticket) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
 
       const messages = await pool.query(
-        `SELECT m.id, m.sender_type, m.sender_email, m.message, m.created_at,
+        `SELECT m.id, m.sender_type, m.sender_email, m.sender_discord_id, m.message, m.created_at,
                 u.id AS sender_account_id, u.discord_id,
                 u.discord_global_name, u.discord_username
          FROM ticket_messages m
@@ -1356,9 +1361,9 @@ function attachWebsiteAdminRoutes(app, options) {
       const now = Date.now();
       const messageResult = await client.query(
         `INSERT INTO ticket_messages
-         (ticket_id, sender_type, sender_user_id, sender_email, message, created_at)
-         VALUES ($1, 'user', $2, $3, $4, $5) RETURNING id`,
-        [ticketId, req.ticketUser.id, req.ticketUser.email, message || 'Dodano załączniki.', now]
+         (ticket_id, sender_type, sender_user_id, sender_email, sender_discord_id, message, created_at)
+         VALUES ($1, 'user', $2, $3, $4, $5, $6) RETURNING id`,
+        [ticketId, req.ticketUser.id, req.ticketUser.email, req.ticketUser.discord_id || null, message || 'Dodano załączniki.', now]
       );
       await saveTicketAttachments(client, ticketId, messageResult.rows[0].id, files);
       // Odpowiedź użytkownika ponownie otwiera zgłoszenie i wymaga reakcji obsługi.
@@ -1681,7 +1686,7 @@ function attachWebsiteAdminRoutes(app, options) {
       const ticket = ticketResult.rows[0];
       if (!ticket) return res.status(404).json({ error: 'Nie znaleziono ticketa.' });
       const messages = await pool.query(
-        `SELECT m.id, m.sender_type, m.sender_email, m.message, m.created_at,
+        `SELECT m.id, m.sender_type, m.sender_email, m.sender_discord_id, m.message, m.created_at,
                 u.id AS sender_account_id, u.discord_id,
                 u.discord_global_name, u.discord_username
          FROM ticket_messages m
@@ -1741,9 +1746,9 @@ function attachWebsiteAdminRoutes(app, options) {
       const now = Date.now();
       const messageResult = await client.query(
         `INSERT INTO ticket_messages
-         (ticket_id, sender_type, sender_user_id, sender_email, message, created_at)
-         VALUES ($1, 'admin', $2, $3, $4, $5) RETURNING id`,
-        [ticketId, req.adminAccount.id, req.adminAccount.email, message || 'Dodano załączniki.', now]
+         (ticket_id, sender_type, sender_user_id, sender_email, sender_discord_id, message, created_at)
+         VALUES ($1, 'admin', $2, $3, $4, $5, $6) RETURNING id`,
+        [ticketId, req.adminAccount.id, req.adminAccount.email, req.adminAccount.discord_id || null, message || 'Dodano załączniki.', now]
       );
       await saveTicketAttachments(client, ticketId, messageResult.rows[0].id, files);
       await client.query(
