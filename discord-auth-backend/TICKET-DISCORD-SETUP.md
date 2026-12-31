@@ -37,5 +37,6 @@ Pozostałe wymagane zmienne pozostają bez zmian, w szczególności `DISCORD_BOT
 - Wiadomości gracza i członków obsługi z odpowiednimi rolami są zapisywane w bazie ticketów i pojawiają się w rozmowie na stronie.
 - Odpowiedzi napisane na stronie są wysyłane do tego samego wątku.
 - Wątek jest odarchiwizowywany przy kolejnym wejściu lub wysłaniu wiadomości.
+- Przy pierwszym utworzeniu wątku bot wysyła właścicielowi DM z bezpośrednim linkiem do rozmowy. Jeśli użytkownik ma zablokowane wiadomości prywatne, błąd jest zapisany w logach, a próba może zostać ponowiona przy kolejnym otwarciu ticketu.
 
 Interfejs strony odświeża rozmowę automatycznie. Tekst wiadomości jest dzielony na części zgodne z limitem Discorda, aby dłuższe odpowiedzi nie były obcinane.
