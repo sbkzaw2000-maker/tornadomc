@@ -84,6 +84,69 @@
     stat('stat-unanswered-tickets', data.unansweredTickets);
   }
 
+  async function loadTrafficSources() {
+    const period = $('#traffic-period')?.value || '30';
+    const data = await api('/api/admin/traffic-sources?days=' + encodeURIComponent(period));
+    const sources = Array.isArray(data.sources) ? data.sources : [];
+    const total = Number(data.total || 0);
+    const chart = $('#traffic-pie-chart');
+    const legend = $('#traffic-source-legend');
+    if (!chart || !legend) return;
+
+    stat('traffic-total', total);
+    const colors = ['#54d5ff', '#4d7cff', '#73dfa1', '#ffd166', '#f084c2', '#a78bfa', '#ff8c69', '#9aaec0', '#59c3a5', '#d98cff'];
+    if (!total || !sources.length) {
+      chart.style.background = 'conic-gradient(#203342 0 100%)';
+      legend.replaceChildren();
+      const empty = document.createElement('p');
+      empty.className = 'empty-cell';
+      empty.textContent = 'Brak zapisanych odwiedzin w tym okresie. Dane zaczną pojawiać się po wejściach na stronę.';
+      legend.appendChild(empty);
+      chart.setAttribute('aria-label', 'Brak danych o źródłach odwiedzin');
+      return;
+    }
+
+    let current = 0;
+    const slices = sources.map((source, index) => {
+      const visits = Math.max(0, Number(source.visits || 0));
+      const start = current;
+      current += visits / total * 100;
+      return {
+        name: String(source.name || 'Inne'),
+        visits,
+        percentage: Number(source.percentage ?? (visits / total * 100)),
+        color: colors[index % colors.length],
+        start,
+        end: current
+      };
+    });
+    chart.style.background = 'conic-gradient(' + slices
+      .map(slice => slice.color + ' ' + slice.start + '% ' + slice.end + '%')
+      .join(', ') + ')';
+    chart.setAttribute('aria-label', 'Wykres kołowy źródeł odwiedzin. Łącznie ' + total + ' unikalnych wejść.');
+
+    legend.replaceChildren();
+    for (const slice of slices) {
+      const row = document.createElement('div');
+      row.className = 'traffic-legend-row';
+
+      const dot = document.createElement('span');
+      dot.className = 'traffic-legend-dot';
+      dot.style.backgroundColor = slice.color;
+
+      const name = document.createElement('span');
+      name.className = 'traffic-legend-name';
+      name.textContent = slice.name;
+
+      const value = document.createElement('span');
+      value.className = 'traffic-legend-value';
+      value.textContent = slice.visits + ' (' + slice.percentage.toLocaleString('pl-PL') + '%)';
+
+      row.append(dot, name, value);
+      legend.appendChild(row);
+    }
+  }
+
   function makeCell(text) {
     const cell = document.createElement('td');
     cell.textContent =
@@ -680,7 +743,7 @@
       if (description) description.textContent = 'Zarządzaj kontami i zgłoszeniami użytkowników.';
 
       setStatus('Zalogowano jako administrator.', 'success');
-      await Promise.all([loadStats(), loadUsers(), loadAudit(), loadMaintenance(), loadTickets(), loadRedeemCodes()]);
+      await Promise.all([loadStats(), loadTrafficSources(), loadUsers(), loadAudit(), loadMaintenance(), loadTickets(), loadRedeemCodes()]);
     } catch (error) {
       state.authorized = false;
       const message = error && error.message
@@ -769,10 +832,15 @@
     toggleMaintenance('bugs');
   });
 
+  $('#traffic-period').addEventListener('change', () => {
+    loadTrafficSources().catch(error => setStatus(error.message, 'error'));
+  });
+
   $('#reload-data').addEventListener('click', async () => {
     try {
       await Promise.all([
         loadStats(),
+        loadTrafficSources(),
         loadUsers(),
         loadAudit(),
         loadMaintenance(),
