@@ -14,7 +14,8 @@ const {
   REST,
   Routes,
   Events,
-  EmbedBuilder
+  EmbedBuilder,
+  ChannelType
 } = require('discord.js');
 
 const TICKET_LOG_CHANNEL_ID = '1521830389641908326';
@@ -174,6 +175,11 @@ async function initializeWebsiteAdmin(pool) {
     CREATE INDEX IF NOT EXISTS ticket_attachments_expiry
       ON ticket_attachments(delete_after)
       WHERE is_image = TRUE AND data IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS ticket_discord_threads (
+      ticket_id BIGINT PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,
+      thread_id TEXT NOT NULL UNIQUE,
+      created_at BIGINT NOT NULL
+    );
   `);
 
   const purgeExpiredImages = async () => {
@@ -204,6 +210,95 @@ function attachWebsiteAdminRoutes(app, options) {
     clientId,
     botToken
   } = options;
+
+  // Dwukierunkowy most ticketów: prywatny wątek Discord przypisany do ticketa.
+  async function ensureDiscordTicketThread(ticketId, userId) {
+    if (!bot || !bot.isReady()) throw new Error('Bot Discord nie jest obecnie połączony.');
+    const owner = await pool.query('SELECT discord_id, discord_username, discord_global_name FROM users WHERE id = $1', [userId]);
+    const discordId = String(owner.rows[0]?.discord_id || '');
+    if (!/^\\d{17,20}$/.test(discordId)) throw new Error('Połącz Discord z kontem TornadoMC.');
+    const guild = await bot.guilds.fetch(guildId);
+    let member;
+    try { member = await guild.members.fetch({ user: discordId, force: true }); }
+    catch { throw new Error('Dołącz najpierw do serwera Discord TornadoMC.'); }
+    const existing = await pool.query('SELECT thread_id FROM ticket_discord_threads WHERE ticket_id = $1', [ticketId]);
+    if (existing.rowCount) {
+      const thread = await bot.channels.fetch(existing.rows[0].thread_id).catch(() => null);
+      if (thread) {
+        await thread.members.add(discordId).catch(() => {});
+        return thread;
+      }
+    }
+    const ticketResult = await pool.query('SELECT id, subject FROM tickets WHERE id = $1 AND user_id = $2', [ticketId, userId]);
+    if (!ticketResult.rowCount) throw new Error('Nie znaleziono ticketa.');
+    const parent = await bot.channels.fetch(TICKET_LOG_CHANNEL_ID);
+    if (!parent || !parent.threads) throw new Error('Kanał ticketów Discord nie obsługuje wątków.');
+    const ticket = ticketResult.rows[0];
+    const thread = await parent.threads.create({
+      name: ('ticket-' + ticket.id + '-' + ticket.subject).slice(0, 100),
+      type: ChannelType.PrivateThread,
+      invitable: false,
+      autoArchiveDuration: 10080,
+      reason: 'Rozmowa ticketu TornadoMC #' + ticket.id
+    });
+    await thread.members.add(discordId);
+    await pool.query(
+      'INSERT INTO ticket_discord_threads (ticket_id, thread_id, created_at) VALUES ($1, $2, $3) ON CONFLICT (ticket_id) DO UPDATE SET thread_id = EXCLUDED.thread_id',
+      [ticketId, thread.id, Date.now()]
+    );
+    const history = await pool.query(
+      'SELECT sender_type, message, created_at FROM ticket_messages WHERE ticket_id = $1 ORDER BY id ASC',
+      [ticketId]
+    );
+    await thread.send({
+      content: '🎫 **Ticket #' + ticket.id + ': ' + ticket.subject + '**\\n' +
+        history.rows.map(row => '**' + (row.sender_type === 'admin' ? 'OBSŁUGA TORNADOMC' : 'UŻYTKOWNIK') + '** · ' + new Date(Number(row.created_at)).toLocaleString('pl-PL') + '\\n' + String(row.message).slice(0, 1800)).join('\\n\\n').slice(0, 1900) +
+        '\\n\\n_Wiadomości w tym wątku są synchronizowane ze stroną TornadoMC._',
+      allowedMentions: { parse: [] }
+    });
+    return thread;
+  }
+
+  async function sendTicketMessageToDiscord(ticketId, sender, message) {
+    try {
+      const found = await pool.query('SELECT thread_id FROM ticket_discord_threads WHERE ticket_id = $1', [ticketId]);
+      if (!found.rowCount || !bot || !bot.isReady()) return;
+      const thread = await bot.channels.fetch(found.rows[0].thread_id).catch(() => null);
+      if (!thread) return;
+      await thread.send({
+        content: '**' + sender + '**\\n' + String(message || 'Dodano załączniki.').slice(0, 1800),
+        allowedMentions: { parse: [] }
+      });
+    } catch (error) {
+      console.error('[TornadoMC] Synchronizacja wiadomości z Discordem nie powiodła się:', error.message);
+    }
+  }
+
+  // Odpowiedzi obsługi napisane bezpośrednio w wątku Discord trafiają do bazy i na stronę.
+  if (bot && !bot.__tornadomcTicketBridge) {
+    bot.__tornadomcTicketBridge = true;
+    bot.on(Events.MessageCreate, async message => {
+      if (!message.guildId || message.author?.bot || !message.channel?.isThread?.()) return;
+      try {
+        const mapped = await pool.query('SELECT ticket_id FROM ticket_discord_threads WHERE thread_id = $1', [message.channel.id]);
+        if (!mapped.rowCount) return;
+        const guild = await bot.guilds.fetch(guildId);
+        const member = await guild.members.fetch(message.author.id).catch(() => null);
+        if (!member || (!member.roles.cache.has(String(adminRoleId)) && !member.roles.cache.has(String(ticketStaffRoleId)))) return;
+        const text = String(message.content || '').trim();
+        if (!text && !message.attachments.size) return;
+        const body = text || 'Obsługa dodała załącznik na Discordzie: ' + Array.from(message.attachments.values()).map(a => a.url).join(' ');
+        const now = Date.now();
+        await pool.query(
+          "INSERT INTO ticket_messages (ticket_id, sender_type, sender_user_id, sender_email, message, created_at) VALUES ($1, 'admin', NULL, $2, $3, $4)",
+          [mapped.rows[0].ticket_id, 'Discord: ' + (message.member?.displayName || message.author.username), body, now]
+        );
+        await pool.query("UPDATE tickets SET status = 'open', needs_admin_reply = FALSE, updated_at = $1 WHERE id = $2", [now, mapped.rows[0].ticket_id]);
+      } catch (error) {
+        console.error('[TornadoMC] Nie udało się zsynchronizować wiadomości z Discorda:', error.message);
+      }
+    });
+  }
 
   // Wysyłka bezpośrednio przez bota Discord uruchomionego razem z API na Renderze.
   // Błąd Discorda nie cofa utworzenia ticketa — zapis zgłoszenia pozostaje poprawny.
@@ -783,6 +878,19 @@ function attachWebsiteAdminRoutes(app, options) {
     }
   });
 
+  // Użytkownik może otworzyć dedykowany prywatny wątek Discord dla swojego ticketu.
+  app.post('/api/tickets/:ticketId/discord', requireTicketUser, requireTicketCsrf, async (req, res, next) => {
+    const ticketId = parseTicketId(req, res);
+    if (!ticketId) return;
+    try {
+      const thread = await ensureDiscordTicketThread(ticketId, req.ticketUser.id);
+      res.setHeader('Cache-Control', 'no-store, max-age=0');
+      res.json({ ok: true, url: 'https://discord.com/channels/' + guildId + '/' + thread.id });
+    } catch (error) {
+      res.status(400).json({ error: error.message || 'Nie udało się otworzyć rozmowy Discord.' });
+    }
+  });
+
   app.get('/api/tickets/:ticketId/attachments/:attachmentId', requireTicketUser, async (req, res, next) => {
     const ticketId = parseTicketId(req, res);
     if (!ticketId) return;
@@ -875,6 +983,7 @@ function attachWebsiteAdminRoutes(app, options) {
         [now, ticketId]
       );
       await client.query('COMMIT');
+      await sendTicketMessageToDiscord(ticketId, 'UŻYTKOWNIK', message || 'Dodano załączniki.');
       res.json({ ok: true });
     } catch (error) {
       if (client) await client.query('ROLLBACK').catch(() => {});
@@ -1269,6 +1378,8 @@ function attachWebsiteAdminRoutes(app, options) {
       client = null;
 
       if (!req.isTicketStaffOnly) await writeAudit(req, null, `Odpowiedziano na ticket #${ticketId}`, message.slice(0, 180));
+
+      await sendTicketMessageToDiscord(ticketId, 'OBSŁUGA TORNADOMC', message || 'Obsługa dodała załączniki.');
 
       const discordNotificationSent = await sendTicketReplyNotification({
         id: String(ticketId),
