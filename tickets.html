@@ -111,7 +111,7 @@
         <article id="my-ticket-conversation" class="conversation" hidden>
           <div class="conversation-head">
             <div><h2 id="my-ticket-title">Ticket</h2><p id="my-ticket-meta" class="muted"></p></div>
-            <button id="my-ticket-close" class="button danger" type="button">Zamknij ticket</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="my-ticket-discord" class="button" type="button">💬 Zobacz w Discord</button><button id="my-ticket-close" class="button danger" type="button">Zamknij ticket</button></div>
           </div>
           <div id="my-ticket-messages" class="messages" aria-live="polite"></div>
           <form id="my-ticket-reply-form" class="reply">
@@ -132,6 +132,6 @@
   <script src="./discord-auth-backend/auth-config.js?v=20261206-tornadomc-config"></script>
   <script src="./site-maintenance.js?v=20261206-tornadomc-ids" defer></script>
   <script src="./discord-auth-backend/auth-widget.js?v=20261226-oauthfix2" defer></script>
-  <script src="./tickets.js?v=20261206-attachments-v1" defer></script>
+  <script src="./tickets.js?v=20261231-discord-bridge1" defer></script>
 </body>
 </html>
