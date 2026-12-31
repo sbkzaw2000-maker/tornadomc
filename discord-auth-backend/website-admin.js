@@ -717,7 +717,7 @@ function attachWebsiteAdminRoutes(app, options) {
 
       // Powiadom rolę administratorów i obsługi, aby wiedzieli o nowym wątku.
       const notifyRoles = [...new Set([String(adminRoleId || ''), String(ticketStaffRoleId || '')]
-        .filter(roleId => /^\\d{17,20}$/.test(roleId)))];
+        .filter(roleId => /^\d{17,20}$/.test(roleId)))];
       const roleMentions = notifyRoles.map(roleId => '<@&' + roleId + '>').join(' ');
 
       await bot.rest.post(Routes.channelMessages(TICKET_LOG_CHANNEL_ID), {
