@@ -173,6 +173,8 @@
       $('#my-ticket-title').textContent = `#${ticket.id} · ${ticket.subject}`;
       $('#my-ticket-meta').textContent = ticket.status === 'closed' ? 'Ticket zamknięty' : ticket.needsAdminReply ? 'Oczekuje na odpowiedź obsługi' : 'Odpowiedź od obsługi';
       $('#my-ticket-close').hidden = ticket.status === 'closed';
+      $('#my-ticket-discord').hidden = false;
+      $('#my-ticket-discord').textContent = '💬 Zobacz w Discord';
 
       const messages = $('#my-ticket-messages');
       clearAttachmentUrls();
@@ -273,6 +275,24 @@
       showStatus('#ticket-create-status', error.message, 'error');
     }
   }
+
+  $('#my-ticket-discord').addEventListener('click', async () => {
+    if (!state.selectedTicketId) return;
+    const button = $('#my-ticket-discord');
+    button.disabled = true;
+    try {
+      const result = await api('/api/tickets/' + encodeURIComponent(state.selectedTicketId) + '/discord', {
+        method: 'POST',
+        headers: { 'X-CSRF-Token': state.csrfToken },
+        body: JSON.stringify({})
+      });
+      window.open(result.url, '_blank', 'noopener,noreferrer');
+    } catch (error) {
+      window.alert(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   $('#ticket-check-session').addEventListener('click', checkSession);
   $('#ticket-create-form').addEventListener('submit', createTicket);
