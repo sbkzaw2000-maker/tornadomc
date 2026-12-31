@@ -173,8 +173,13 @@
       $('#my-ticket-title').textContent = `#${ticket.id} · ${ticket.subject}`;
       $('#my-ticket-meta').textContent = ticket.status === 'closed' ? 'Ticket zamknięty' : ticket.needsAdminReply ? 'Oczekuje na odpowiedź obsługi' : 'Odpowiedź od obsługi';
       $('#my-ticket-close').hidden = ticket.status === 'closed';
-      $('#my-ticket-discord').hidden = false;
+      $('#my-ticket-discord').hidden = true;
       $('#my-ticket-discord').textContent = '💬 Zobacz w Discord';
+      try {
+        const discordAccess = await api('/api/tickets/' + encodeURIComponent(ticket.id) + '/discord');
+        $('#my-ticket-discord').hidden = !discordAccess.available;
+        if (discordAccess.reason) $('#my-ticket-discord').title = discordAccess.reason;
+      } catch (_) { $('#my-ticket-discord').hidden = true; }
 
       const messages = $('#my-ticket-messages');
       clearAttachmentUrls();
