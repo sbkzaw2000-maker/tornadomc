@@ -40,6 +40,7 @@ Pozostałe wymagane zmienne pozostają bez zmian, w szczególności `DISCORD_BOT
 - Wiadomości gracza i członków obsługi z odpowiednimi rolami są zapisywane w bazie ticketów i pojawiają się w rozmowie na stronie.
 - Odpowiedzi napisane na stronie są wysyłane do tego samego wątku razem z załącznikami jako plikami Discorda.
 - „Zamknij Ticket” może kliknąć autor zgłoszenia lub obsługa/administracja; status jest od razu zapisywany w bazie i stronie.
+- Po zamknięciu nagłówek zmienia przyciski na „Usuń”. Trwałe usunięcie jest dozwolone wyłącznie autorowi ticketa lub osobie z rolą `ADMIN_ROLE_ID`; sama rola obsługi ticketów nie wystarcza. Usunięcie kasuje zgłoszenie, wiadomości i załączniki z bazy oraz usuwa prywatny wątek Discord.
 - „WEZWIJ GRACZA” może wykonać wyłącznie użytkownik z rolą `ADMIN_ROLE_ID`; bot wysyła autorowi ticketa prywatną wiadomość DM z linkiem do wątku. W samym wątku nie publikuje pingów ani komunikatu o wezwaniu.
 - Przy każdej wiadomości z serwisu WWW Discord pokazuje pełną datę i godzinę w strefie Europe/Warsaw.
 - Załączniki do 5 MB każdy (maksymalnie 5 na wiadomość) są przesyłane do wątku; gdy obraz został już automatycznie usunięty po 3 dniach, bot poinformuje o braku pliku.
