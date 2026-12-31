@@ -1838,7 +1838,9 @@ attachRedeemUserRoutes(app, { pool, rateLimit, requireUser, requireCsrf });
 const bot = new Client({
   // Slash commands wymagają tylko Guilds intent.
   intents: [
-    GatewayIntentBits.Guilds
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent
   ]
 });
 
