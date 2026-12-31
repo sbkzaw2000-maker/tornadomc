@@ -281,17 +281,24 @@ function attachWebsiteAdminRoutes(app, options) {
   }
 
   function ticketHeaderButtons(ticketId, closed = false) {
+    if (closed) {
+      return new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('tmc-ticket-delete:' + ticketId)
+          .setLabel('Usuń')
+          .setStyle(ButtonStyle.Danger)
+      );
+    }
+
     return new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId('tmc-ticket-close:' + ticketId)
         .setLabel('Zamknij Ticket')
-        .setStyle(ButtonStyle.Danger)
-        .setDisabled(closed),
+        .setStyle(ButtonStyle.Danger),
       new ButtonBuilder()
         .setCustomId('tmc-ticket-call:' + ticketId)
         .setLabel('WEZWIJ GRACZA')
         .setStyle(ButtonStyle.Primary)
-        .setDisabled(closed)
     );
   }
 
@@ -303,7 +310,15 @@ function attachWebsiteAdminRoutes(app, options) {
     const savedMessageId = saved.rows[0]?.header_message_id;
     if (savedMessageId) {
       const existing = await thread.messages.fetch(savedMessageId).catch(() => null);
-      if (existing) return existing;
+      if (existing) {
+        const closed = ticket.status === 'closed';
+        await existing.edit({
+          embeds: [ticketHeaderEmbed(ticket, closed)],
+          components: [ticketHeaderButtons(ticketId, closed)],
+          allowedMentions: { parse: [] }
+        }).catch(error => console.warn('[TornadoMC] Nie udało się odświeżyć nagłówka ticketu #' + ticketId + ':', error.message));
+        return existing;
+      }
     }
 
     // Przy konwersji starszego wątku usuń dawny tekstowy nagłówek, aby nie dublować go z embedem.
@@ -348,7 +363,7 @@ function attachWebsiteAdminRoutes(app, options) {
       catch { throw new Error('Dołącz najpierw do serwera Discord TornadoMC.'); }
 
       const ticketResult = await pool.query(
-        'SELECT id, subject, created_at FROM tickets WHERE id = $1 AND user_id = $2',
+        'SELECT id, subject, status, created_at FROM tickets WHERE id = $1 AND user_id = $2',
         [key, userId]
       );
       if (!ticketResult.rowCount) throw new Error('Nie znaleziono ticketa.');
@@ -573,14 +588,14 @@ function attachWebsiteAdminRoutes(app, options) {
     bot.__tornadomcTicketButtonBridge = true;
     bot.on(Events.InteractionCreate, async interaction => {
       if (!interaction.isButton?.() || !interaction.inGuild?.() || interaction.guildId !== String(guildId)) return;
-      const match = /^tmc-ticket-(close|call):(\d{1,18})$/.exec(String(interaction.customId || ''));
+      const match = /^tmc-ticket-(close|call|delete):(\d{1,18})$/.exec(String(interaction.customId || ''));
       if (!match || !interaction.channel?.isThread?.()) return;
 
       const action = match[1];
       const ticketId = match[2];
       try {
         const mapped = await pool.query(
-          `SELECT b.ticket_id, t.user_id, t.subject, t.created_at, u.discord_id
+          `SELECT b.ticket_id, t.user_id, t.subject, t.status, t.created_at, u.discord_id
            FROM ticket_discord_threads b
            JOIN tickets t ON t.id = b.ticket_id
            JOIN users u ON u.id = t.user_id
@@ -600,6 +615,32 @@ function attachWebsiteAdminRoutes(app, options) {
         const isAdmin = member.roles.cache.has(String(adminRoleId));
         const isTicketStaff = member.roles.cache.has(String(ticketStaffRoleId));
         const isStaff = isAdmin || isTicketStaff;
+
+        if (action === 'delete') {
+          // Usuwanie jest możliwe tylko po zamknięciu zgłoszenia i tylko dla autora lub ADMIN_ROLE_ID.
+          if (ticket.status !== 'closed') {
+            return interaction.reply({ content: 'Najpierw zamknij ticket, aby móc go usunąć.', ephemeral: true });
+          }
+          if (!isOwner && !isAdmin) {
+            return interaction.reply({ content: 'Ticket może usunąć wyłącznie jego autor lub administrator z rolą ADMIN_ROLE_ID.', ephemeral: true });
+          }
+
+          const deleted = await pool.query(
+            "DELETE FROM tickets WHERE id = $1 AND status = 'closed' RETURNING id",
+            [ticketId]
+          );
+          if (!deleted.rowCount) {
+            return interaction.reply({ content: 'Ticket nie istnieje lub nie jest zamknięty.', ephemeral: true });
+          }
+
+          await interaction.reply({
+            content: '🗑️ Ticket #' + ticketId + ' został trwale usunięty ze strony TornadoMC i Discorda.',
+            ephemeral: true
+          });
+          await interaction.channel.delete('Ticket #' + ticketId + ' usunięty przez ' + interaction.user.tag)
+            .catch(error => console.warn('[TornadoMC] Nie udało się usunąć wątku ticketu #' + ticketId + ':', error.message));
+          return;
+        }
 
         if (action === 'call') {
           // Wezwanie gracza jest dostępne wyłącznie dla administratora i trafia tylko na DM.
