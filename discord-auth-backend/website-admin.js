@@ -280,20 +280,30 @@ function attachWebsiteAdminRoutes(app, options) {
     bot.on(Events.MessageCreate, async message => {
       if (!message.guildId || message.author?.bot || !message.channel?.isThread?.()) return;
       try {
-        const mapped = await pool.query('SELECT ticket_id FROM ticket_discord_threads WHERE thread_id = $1', [message.channel.id]);
+        const mapped = await pool.query(
+          'SELECT b.ticket_id, t.user_id, u.discord_id FROM ticket_discord_threads b JOIN tickets t ON t.id = b.ticket_id JOIN users u ON u.id = t.user_id WHERE b.thread_id = $1',
+          [message.channel.id]
+        );
         if (!mapped.rowCount) return;
         const guild = await bot.guilds.fetch(guildId);
         const member = await guild.members.fetch(message.author.id).catch(() => null);
-        if (!member || (!member.roles.cache.has(String(adminRoleId)) && !member.roles.cache.has(String(ticketStaffRoleId)))) return;
+        if (!member) return;
+        const isOwner = String(mapped.rows[0].discord_id || '') === String(message.author.id);
+        const isStaff = member.roles.cache.has(String(adminRoleId)) || member.roles.cache.has(String(ticketStaffRoleId));
+        if (!isOwner && !isStaff) return;
+        const senderType = isStaff && !isOwner ? 'admin' : 'user';
         const text = String(message.content || '').trim();
         if (!text && !message.attachments.size) return;
-        const body = text || 'Obsługa dodała załącznik na Discordzie: ' + Array.from(message.attachments.values()).map(a => a.url).join(' ');
+        const body = text || 'Dodano załącznik na Discordzie: ' + Array.from(message.attachments.values()).map(a => a.url).join(' ');
         const now = Date.now();
         await pool.query(
-          "INSERT INTO ticket_messages (ticket_id, sender_type, sender_user_id, sender_email, message, created_at) VALUES ($1, 'admin', NULL, $2, $3, $4)",
-          [mapped.rows[0].ticket_id, 'Discord: ' + (message.member?.displayName || message.author.username), body, now]
+          'INSERT INTO ticket_messages (ticket_id, sender_type, sender_user_id, sender_email, message, created_at) VALUES ($1, $2, NULL, $3, $4, $5)',
+          [mapped.rows[0].ticket_id, senderType, 'Discord: ' + (message.member?.displayName || message.author.username), body, now]
         );
-        await pool.query("UPDATE tickets SET status = 'open', needs_admin_reply = FALSE, updated_at = $1 WHERE id = $2", [now, mapped.rows[0].ticket_id]);
+        await pool.query(
+          'UPDATE tickets SET status = \'open\', needs_admin_reply = $1, updated_at = $2 WHERE id = $3',
+          [senderType === 'user', now, mapped.rows[0].ticket_id]
+        );
       } catch (error) {
         console.error('[TornadoMC] Nie udało się zsynchronizować wiadomości z Discorda:', error.message);
       }
