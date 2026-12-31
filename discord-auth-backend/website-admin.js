@@ -221,12 +221,13 @@ function attachWebsiteAdminRoutes(app, options) {
   // Wysyła graczowi DM z bezpośrednim linkiem do prywatnego wątku.
   // Kolumna dm_sent_at zapobiega ponownemu wysyłaniu tej samej wiadomości.
   async function sendTicketThreadLinkDm(ticketId, discordId, ticket, thread) {
+    const attemptAt = Date.now();
     const claim = await pool.query(
       `UPDATE ticket_discord_threads
        SET dm_sent_at = $2
        WHERE ticket_id = $1 AND dm_sent_at IS NULL
        RETURNING ticket_id`,
-      [String(ticketId), Date.now()]
+      [String(ticketId), attemptAt]
     );
     if (!claim.rowCount) return false;
 
@@ -250,6 +251,11 @@ function attachWebsiteAdminRoutes(app, options) {
       console.log('[TornadoMC] Wysłano DM z linkiem do wątku ticketu #' + ticketId + ' do Discord ID ' + discordId + '.');
       return true;
     } catch (error) {
+      // Gdy gracz ma zablokowane DM, pozwól ponowić próbę przy kolejnym otwarciu ticketu.
+      await pool.query(
+        'UPDATE ticket_discord_threads SET dm_sent_at = NULL WHERE ticket_id = $1 AND dm_sent_at = $2',
+        [String(ticketId), attemptAt]
+      ).catch(() => {});
       console.warn('[TornadoMC] Nie udało się wysłać DM z linkiem do ticketu #' + ticketId + ':', error.message);
       return false;
     }
