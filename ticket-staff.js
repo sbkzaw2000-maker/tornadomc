@@ -3,7 +3,7 @@
 
   const apiBase = String(window.TORNADOMC_AUTH_API || '').replace(/\/$/, '');
   const $ = (selector) => document.querySelector(selector);
-  const state = { csrfToken: '', selectedTicketId: '', authorized: false };
+  const state = { csrfToken: '', selectedTicketId: '', authorized: false, renderedMessagesTicketId: '', renderedMessageIds: new Set(), openTicketLoading: false };
 
   function setStatus(message, type) {
     const element = $('#staff-status');
@@ -173,10 +173,15 @@
   }
 
   async function openTicket(ticketId) {
+    // Nie uruchamiaj równoległych odświeżeń, które mogłyby dublować wiadomości.
+    if (state.openTicketLoading) return;
+    state.openTicketLoading = true;
     try {
       const data = await api(`/api/admin/tickets/${encodeURIComponent(ticketId)}`);
       const ticket = data.ticket;
-      state.selectedTicketId = String(ticket.id);
+      const ticketKey = String(ticket.id);
+      const switchingTicket = state.renderedMessagesTicketId !== ticketKey;
+      state.selectedTicketId = ticketKey;
       $('#ticket-conversation').hidden = false;
       $('#ticket-empty-detail').hidden = true;
       $('#ticket-detail-subject').textContent = `#${ticket.id} · ${ticket.subject}`;
@@ -186,9 +191,18 @@
       statusButton.dataset.nextStatus = ticket.status === 'closed' ? 'open' : 'closed';
 
       const messages = $('#ticket-messages');
-      clearAttachmentUrls();
-      messages.replaceChildren();
+      if (switchingTicket) {
+        clearAttachmentUrls();
+        messages.replaceChildren();
+        state.renderedMessagesTicketId = ticketKey;
+        state.renderedMessageIds.clear();
+      }
+      const wasAtBottom = messages.scrollHeight - messages.clientHeight - messages.scrollTop < 80;
+      let addedMessages = 0;
       for (const message of data.messages || []) {
+        const messageKey = String(message.id);
+        if (state.renderedMessageIds.has(messageKey)) continue;
+
         const bubble = document.createElement('div');
         bubble.className = `message ${message.senderType === 'admin' ? 'staff' : 'user'}`;
         const head = document.createElement('div');
@@ -202,12 +216,22 @@
         head.append(sender, date);
         bubble.append(head, body);
         messages.appendChild(bubble);
+
+        state.renderedMessageIds.add(messageKey);
+        addedMessages += 1;
         await renderAttachments(bubble, message.attachments, ticket.id, '/api/admin/tickets/');
       }
-      await loadTickets();
-      messages.scrollTop = messages.scrollHeight;
+
+      // Lista ticketów zmienia się tylko przy nowej rozmowie lub nowych wiadomościach,
+      // zamiast przebudowywać ją przy każdym cyklicznym sprawdzeniu.
+      if (switchingTicket || addedMessages > 0) await loadTickets();
+      if ((switchingTicket || addedMessages > 0) && wasAtBottom) {
+        messages.scrollTop = messages.scrollHeight;
+      }
     } catch (error) {
       setStatus(error.message, 'error');
+    } finally {
+      state.openTicketLoading = false;
     }
   }
 
@@ -295,7 +319,11 @@
   $('#ticket-reply-form').addEventListener('submit', sendReply);
   $('#ticket-status-button').addEventListener('click', changeStatus);
 
-  setInterval(() => { if (state.authorized && state.selectedTicketId && !document.hidden) openTicket(state.selectedTicketId); }, 7000);
+  setInterval(() => {
+    if (state.authorized && state.selectedTicketId && !document.hidden && !state.openTicketLoading) {
+      openTicket(state.selectedTicketId);
+    }
+  }, 7000);
 
   showGate('Sprawdzam konto i role Discord…');
   refreshAccess();
