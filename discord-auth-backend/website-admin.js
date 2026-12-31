@@ -302,6 +302,14 @@ function attachWebsiteAdminRoutes(app, options) {
       if (existing) return existing;
     }
 
+    // Przy konwersji starszego wątku usuń dawny tekstowy nagłówek, aby nie dublować go z embedem.
+    const recentMessages = await thread.messages.fetch({ limit: 50 }).catch(() => null);
+    const legacyHeader = recentMessages?.find(message =>
+      message.author?.id === bot.user.id &&
+      String(message.content || '').startsWith('🎫 **Ticket #' + ticketId + ':')
+    );
+    if (legacyHeader) await legacyHeader.delete().catch(() => {});
+
     const header = await thread.send({
       embeds: [ticketHeaderEmbed(ticket)],
       components: [ticketHeaderButtons(ticketId)],
@@ -1360,7 +1368,7 @@ function attachWebsiteAdminRoutes(app, options) {
         [now, ticketId]
       );
       await client.query('COMMIT');
-      await sendTicketMessageToDiscord(ticketId, 'UŻYTKOWNIK', message || 'Dodano załączniki.', messageResult.rows[0].id, now);
+      await sendTicketMessageToDiscord(ticketId, 'TY', message || 'Dodano załączniki.', messageResult.rows[0].id, now);
       res.json({ ok: true });
     } catch (error) {
       if (client) await client.query('ROLLBACK').catch(() => {});
