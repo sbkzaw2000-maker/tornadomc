@@ -308,8 +308,8 @@ function attachWebsiteAdminRoutes(app, options) {
         throw new Error('TICKET_CHAT_CHANNEL_ID musi wskazywać kanał tekstowy obsługujący wątki.');
       }
       const botPermissions = parent.permissionsFor(bot.user);
-      if (!botPermissions || !botPermissions.has(['ViewChannel', 'CreatePrivateThreads', 'SendMessagesInThreads', 'ManageThreads'])) {
-        throw new Error('Bot potrzebuje uprawnień: Wyświetlanie kanału, Tworzenie wątków prywatnych, Wysyłanie wiadomości w wątkach i Zarządzanie wątkami.');
+      if (!botPermissions || !botPermissions.has(['ViewChannel', 'CreatePrivateThreads', 'SendMessagesInThreads', 'ManageThreads', 'AttachFiles'])) {
+        throw new Error('Bot potrzebuje uprawnień: Wyświetlanie kanału, Tworzenie wątków prywatnych, Wysyłanie wiadomości w wątkach, Zarządzanie wątkami i Załączanie plików.');
       }
 
       const ticket = ticketResult.rows[0];
@@ -338,13 +338,13 @@ function attachWebsiteAdminRoutes(app, options) {
         allowedMentions: { parse: [] }
       });
       const history = await pool.query(
-        'SELECT sender_type, message, created_at FROM ticket_messages WHERE ticket_id = $1 ORDER BY id ASC',
+        'SELECT id, sender_type, message, created_at FROM ticket_messages WHERE ticket_id = $1 ORDER BY id ASC',
         [key]
       );
       for (const row of history.rows) {
         const sender = row.sender_type === 'admin' ? 'OBSŁUGA TORNADOMC' : 'UŻYTKOWNIK';
-        const date = new Date(Number(row.created_at)).toLocaleString('pl-PL');
-        await sendThreadText(thread, sender + ' · ' + date, row.message || 'Dodano załączniki.');
+        const attachments = await getTicketMessageAttachments(row.id);
+        await sendThreadText(thread, sender, row.message || 'Dodano załączniki.', row.created_at, attachments);
       }
       await sendTicketThreadLinkDm(key, discordId, ticket, thread);
       return thread;
@@ -358,23 +358,68 @@ function attachWebsiteAdminRoutes(app, options) {
     }
   }
 
-  async function sendThreadText(thread, heading, value) {
+  async function getTicketMessageAttachments(messageId) {
+    if (!messageId) return [];
+    const result = await pool.query(
+      'SELECT id, filename, content_type, data FROM ticket_attachments WHERE message_id = $1 ORDER BY id ASC',
+      [messageId]
+    );
+    return result.rows;
+  }
+
+  async function sendThreadText(thread, heading, value, createdAt, attachments = []) {
     const text = String(value || 'Dodano załączniki.');
+    const messageDate = new Date(Number(createdAt) || Date.now());
+    const dateLabel = messageDate.toLocaleString('pl-PL', {
+      timeZone: 'Europe/Warsaw',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
     const chunks = [];
     for (let offset = 0; offset < text.length; offset += 1700) {
       chunks.push(text.slice(offset, offset + 1700));
     }
     if (!chunks.length) chunks.push('');
     for (let index = 0; index < chunks.length; index += 1) {
-      const prefix = index === 0 ? heading : 'dalsza część';
+      const prefix = index === 0 ? String(heading) + ' · ' + dateLabel : 'dalsza część';
       await thread.send({
         content: '**' + prefix + '**\n' + chunks[index],
         allowedMentions: { parse: [] }
       });
     }
+
+    // Załączniki z formularza WWW wysyłamy jako prawdziwe pliki Discorda,
+    // a nie sam tekst „Dodano załączniki”.
+    for (const file of attachments || []) {
+      const filename = cleanTicketFilename(file.filename);
+      if (!file.data) {
+        await thread.send({
+          content: '**Załącznik: ' + filename + ' · ' + dateLabel + '**\nPlik nie jest już dostępny w bazie (obraz mógł zostać automatycznie usunięty po 3 dniach).',
+          allowedMentions: { parse: [] }
+        });
+        continue;
+      }
+
+      try {
+        await thread.send({
+          content: '**Załącznik: ' + filename + ' · ' + dateLabel + '**',
+          files: [{ attachment: Buffer.from(file.data), name: filename }],
+          allowedMentions: { parse: [] }
+        });
+      } catch (error) {
+        console.error('[TornadoMC] Nie udało się wysłać załącznika ' + filename + ' do wątku ' + thread.id + ':', error.message);
+        await thread.send({
+          content: 'Nie udało się przesłać załącznika **' + filename + '** na Discorda. Sprawdź uprawnienie bota „Załączanie plików”.',
+          allowedMentions: { parse: [] }
+        }).catch(() => {});
+      }
+    }
   }
 
-  async function sendTicketMessageToDiscord(ticketId, sender, message) {
+  async function sendTicketMessageToDiscord(ticketId, sender, message, messageId, createdAt) {
     try {
       if (!bot || !bot.isReady()) return;
       const found = await pool.query(
@@ -386,7 +431,8 @@ function attachWebsiteAdminRoutes(app, options) {
       if (thread && thread.isThread?.()) {
         if (thread.archived) await thread.setArchived(false);
         if (thread.locked) await thread.setLocked(false);
-        await sendThreadText(thread, sender, message);
+        const attachments = await getTicketMessageAttachments(messageId);
+        await sendThreadText(thread, sender, message, createdAt, attachments);
         return;
       }
       // Gdy wątku jeszcze nie ma lub został usunięty, odtwórz go z całej historii bazy.
@@ -1037,8 +1083,8 @@ function attachWebsiteAdminRoutes(app, options) {
         return res.json({ available: false, reason: 'Kanał prywatnych wątków nie jest poprawnie skonfigurowany.' });
       }
       const permissions = parent.permissionsFor(bot.user);
-      if (!permissions || !permissions.has(['ViewChannel', 'CreatePrivateThreads', 'SendMessagesInThreads', 'ManageThreads'])) {
-        return res.json({ available: false, reason: 'Bot nie ma wymaganych uprawnień do tworzenia prywatnych wątków.' });
+      if (!permissions || !permissions.has(['ViewChannel', 'CreatePrivateThreads', 'SendMessagesInThreads', 'ManageThreads', 'AttachFiles'])) {
+        return res.json({ available: false, reason: 'Bot nie ma wymaganych uprawnień do tworzenia prywatnych wątków i wysyłania załączników.' });
       }
       res.setHeader('Cache-Control', 'no-store, max-age=0');
       return res.json({ available: true });
@@ -1153,7 +1199,7 @@ function attachWebsiteAdminRoutes(app, options) {
         [now, ticketId]
       );
       await client.query('COMMIT');
-      await sendTicketMessageToDiscord(ticketId, 'UŻYTKOWNIK', message || 'Dodano załączniki.');
+      await sendTicketMessageToDiscord(ticketId, 'UŻYTKOWNIK', message || 'Dodano załączniki.', messageResult.rows[0].id, now);
       res.json({ ok: true });
     } catch (error) {
       if (client) await client.query('ROLLBACK').catch(() => {});
@@ -1549,7 +1595,7 @@ function attachWebsiteAdminRoutes(app, options) {
 
       if (!req.isTicketStaffOnly) await writeAudit(req, null, `Odpowiedziano na ticket #${ticketId}`, message.slice(0, 180));
 
-      await sendTicketMessageToDiscord(ticketId, 'OBSŁUGA TORNADOMC', message || 'Obsługa dodała załączniki.');
+      await sendTicketMessageToDiscord(ticketId, 'OBSŁUGA TORNADOMC', message || 'Obsługa dodała załączniki.', messageResult.rows[0].id, now);
 
       const discordNotificationSent = await sendTicketReplyNotification({
         id: String(ticketId),
