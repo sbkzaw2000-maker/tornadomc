@@ -1295,7 +1295,7 @@ app.post(
         client_id: process.env.DISCORD_CLIENT_ID,
         redirect_uri: redirectUri,
         response_type: 'code',
-        scope: 'identify email',
+        scope: 'identify email guilds.join',
         state
       }).toString();
 
@@ -1541,7 +1541,7 @@ app.get(
         }
       }
 
-      if (flowType === 'link' || flowType === 'rejoin') {
+      if (flowType === 'login' || flowType === 'link' || flowType === 'rejoin') {
         if (!String(tokenData.scope || '').split(/\s+/).includes('guilds.join')) {
           console.warn('[Discord OAuth] Missing guilds.join scope in granted token.');
           return redirectToFrontend(res, 'guild-join-failed');
